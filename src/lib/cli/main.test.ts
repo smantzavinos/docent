@@ -7,7 +7,7 @@ import { buildStandaloneHtml, STANDALONE_DATA_ID } from '../viewer/standalone.js
 import { packageRoot } from './serve.js';
 
 /** The command as a caller runs it: its output read through a pipe, not written to a file. */
-const c4ish = (args: string[], env?: NodeJS.ProcessEnv) =>
+const docent = (args: string[], env?: NodeJS.ProcessEnv) =>
 	execFileSync(process.execPath, ['--import', 'tsx', join(packageRoot(), 'src/lib/cli/main.ts'), ...args], {
 		cwd: packageRoot(),
 		encoding: 'utf8',
@@ -15,8 +15,8 @@ const c4ish = (args: string[], env?: NodeJS.ProcessEnv) =>
 		env: env ? { ...process.env, ...env } : process.env
 	});
 
-describe('c4ish on a pipe', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'c4ish-cli-'));
+describe('docent on a pipe', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'docent-cli-'));
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	it('prints all of a long report before it exits', () => {
@@ -28,27 +28,27 @@ describe('c4ish on a pipe', () => {
 		});
 		writeFileSync(join(dir, 'a.json'), JSON.stringify(model((i) => `Element ${i}`)));
 		writeFileSync(join(dir, 'b.json'), JSON.stringify(model((i) => `Element ${i}, renamed`)));
-		const out = c4ish(['diff', join(dir, 'a.json'), join(dir, 'b.json'), '--json']);
+		const out = docent(['diff', join(dir, 'a.json'), join(dir, 'b.json'), '--json']);
 		// well past what a pipe holds at once
 		expect(out.length).toBeGreaterThan(200_000);
 		expect(JSON.parse(out).differences).toHaveLength(1500);
 	}, 30_000);
 
 	it('prints the default profile', () => {
-		const profile = JSON.parse(c4ish(['profile']));
+		const profile = JSON.parse(docent(['profile']));
 		expect(profile.elementKinds.component.category).toBe('code');
 		expect(profile.rules.missingPattern).toBe('warning');
 		expect(profile.rules.unlinkedSequenceMessage).toBe('warning');
 	}, 30_000);
 
 	it('renders sequences with --sequence and --all', () => {
-		const model = join(packageRoot(), 'examples/versioned-wiring/model.c4ish.json');
-		const svg = c4ish(['render', model, '--sequence', 'write-pin']);
+		const model = join(packageRoot(), 'examples/versioned-wiring/model.docent.json');
+		const svg = docent(['render', model, '--sequence', 'write-pin']);
 		expect(svg).toContain('<svg');
 		expect(svg).toContain('SEQUENCE VIEW');
 		expect(svg).toContain('Pin write path');
 
-		c4ish(['render', model, '--all', '--out', dir]);
+		docent(['render', model, '--all', '--out', dir]);
 		expect(existsSync(join(dir, 'engineering.svg'))).toBe(true);
 		expect(existsSync(join(dir, 'seq-write-pin.svg'))).toBe(true);
 		expect(existsSync(join(dir, 'seq-read-wiring.svg'))).toBe(true);
@@ -56,8 +56,8 @@ describe('c4ish on a pipe', () => {
 	}, 30_000);
 });
 
-describe('c4ish export', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'c4ish-cli-export-'));
+describe('docent export', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'docent-cli-export-'));
 	const viewerDir = join(dir, 'viewer-build');
 	mkdirSync(viewerDir, { recursive: true });
 	writeFileSync(join(viewerDir, 'standalone.html'), buildStandaloneHtml({ style: 'body{margin:0}', script: 'window.__ok=1;' }));
@@ -70,43 +70,43 @@ describe('c4ish export', () => {
 	};
 
 	it('writes a standalone HTML file with embedded model, resolved profile, and initial tour/flow/view state', () => {
-		const model = join(packageRoot(), 'examples/versioned-wiring/model.c4ish.json');
+		const model = join(packageRoot(), 'examples/versioned-wiring/model.docent.json');
 		const out = join(dir, 'out', 'wiring.html');
-		c4ish(['export', model, '--tour', '--out', out], { C4ISH_VIEWER_DIR: viewerDir });
+		docent(['export', model, '--tour', '--out', out], { DOCENT_VIEWER_DIR: viewerDir });
 		expect(existsSync(out)).toBe(true);
 		const html = readFileSync(out, 'utf8');
 		expect(html).toContain('<!doctype html>');
 		expect(html).toContain('window.__ok=1;');
 		const data = extractData(html);
-		expect(data.name).toBe('model.c4ish.json');
+		expect(data.name).toBe('model.docent.json');
 		expect(data.model.schemaVersion).toBe(1);
 		expect(data.profile.profileVersion).toBe(0);
 		expect(data.tour).toBe(data.model.tours[0].id);
 
 		// stdout export with --flow (and optional --view)
-		const stdoutHtml = c4ish(['export', model, '--view', 'engineering', '--flow', 'write-pin', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir });
+		const stdoutHtml = docent(['export', model, '--view', 'engineering', '--flow', 'write-pin', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir });
 		const flowData = extractData(stdoutHtml);
 		expect(flowData.view).toBe('engineering');
 		expect(flowData.flow).toBe('write-pin');
 		expect(flowData.tour).toBeUndefined();
 
 		// the generated requirements step can be linked to like any other
-		const reqData = extractData(c4ish(['export', model, '--step', 'requirements', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir }));
+		const reqData = extractData(docent(['export', model, '--step', 'requirements', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir }));
 		expect(reqData.step).toBe('requirements');
 
 		// rejects unknown view / sequence / tour / step and conflicting initial-state flags
-		expect(() => c4ish(['export', model, '--view', 'nope', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--sequence', 'nope', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--flow', 'nope', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--tour', 'nope', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--step', 'nope', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--sequence', 'write-pin', '--view', 'engineering', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--sequence', 'write-pin', '--flow', 'write-pin', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
-		expect(() => c4ish(['export', model, '--tour', '--flow', 'write-pin', '--out', '-'], { C4ISH_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--view', 'nope', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--sequence', 'nope', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--flow', 'nope', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--tour', 'nope', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--step', 'nope', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--sequence', 'write-pin', '--view', 'engineering', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--sequence', 'write-pin', '--flow', 'write-pin', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
+		expect(() => docent(['export', model, '--tour', '--flow', 'write-pin', '--out', '-'], { DOCENT_VIEWER_DIR: viewerDir })).toThrow();
 	}, 30_000);
 
 	it('defaults --out to <model-dir>/<basename>.html', () => {
-		const localModel = join(dir, 'sample.c4ish.json');
+		const localModel = join(dir, 'sample.docent.json');
 		writeFileSync(
 			localModel,
 			JSON.stringify({
@@ -116,19 +116,19 @@ describe('c4ish export', () => {
 				elements: [{ id: 'a', kind: 'component', title: 'A', change: 'new', pattern: null }]
 			})
 		);
-		c4ish(['export', localModel], { C4ISH_VIEWER_DIR: viewerDir });
-		const expectedOut = join(dir, 'sample.c4ish.html');
+		docent(['export', localModel], { DOCENT_VIEWER_DIR: viewerDir });
+		const expectedOut = join(dir, 'sample.docent.html');
 		expect(existsSync(expectedOut)).toBe(true);
 		const html = readFileSync(expectedOut, 'utf8');
-		expect(html).toContain('<title>Sample Export — c4ish</title>');
+		expect(html).toContain('<title>Sample Export — docent</title>');
 		const data = extractData(html);
 		expect(data.model.title).toBe('Sample Export');
 		expect(data.profile).toBeUndefined();
 	}, 30_000);
 });
 
-describe('c4ish code', () => {
-	const root = mkdtempSync(join(tmpdir(), 'c4ish-cli-code-'));
+describe('docent code', () => {
+	const root = mkdtempSync(join(tmpdir(), 'docent-cli-code-'));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));
 	const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
 	const commit = () => {
@@ -154,27 +154,27 @@ describe('c4ish code', () => {
 		writeFileSync(join(root, 'sum.ts'), 'export function sum(a: number, b: number) {\n\treturn a - b;\n}\n');
 		writeFileSync(join(root, 'later.ts'), 'export const later = 1;\n');
 
-		const committed = c4ish(['code', join(root, 'model.json'), '--base', base, '--head', head]);
+		const committed = docent(['code', join(root, 'model.json'), '--base', base, '--head', head]);
 		expect(committed).toContain(`${base.slice(0, 10)} → ${head.slice(0, 10)}`);
 		expect(committed).toMatch(/unchanged\s+sum\.ts#sum/);
 		expect(committed).toContain('only its layout changed');
 		expect(committed).toMatch(/removed\s+sum\.ts#old/);
 		expect(committed).not.toContain('later.ts');
 
-		const working = c4ish(['code', join(root, 'model.json'), '--base', base]);
+		const working = docent(['code', join(root, 'model.json'), '--base', base]);
 		expect(working).toContain(`${base.slice(0, 10)} → working tree`);
 		expect(working).toMatch(/modified\s+sum\.ts#sum/);
 		expect(working).toContain('later.ts');
 
-		const alone = c4ish(['code', join(root, 'model.json'), '--head', head]);
+		const alone = docent(['code', join(root, 'model.json'), '--head', head]);
 		expect(alone).toContain(`, at ${head.slice(0, 10)}`);
 		expect(alone).toMatch(/missing-name\s+sum\.ts#old/);
 		expect(alone).toContain('not looked for: its element is removed');
 
 		// a profile's reference implementations, at a commit
 		writeFileSync(join(root, 'profile.json'), JSON.stringify({ profileVersion: 0, id: 'p', title: 'P', extends: 'default', patterns: { 'a/old': { label: 'OLD', family: 'api', code: ['sum.ts#old'] } } }));
-		expect(c4ish(['code', join(root, 'profile.json'), '--head', base])).toMatch(/resolved\s+sum\.ts#old/);
-		expect(() => c4ish(['code', join(root, 'profile.json')])).toThrow();
+		expect(docent(['code', join(root, 'profile.json'), '--head', base])).toMatch(/resolved\s+sum\.ts#old/);
+		expect(() => docent(['code', join(root, 'profile.json')])).toThrow();
 	}, 60_000);
 });
 

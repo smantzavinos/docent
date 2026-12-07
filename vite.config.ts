@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from 'vitest/config';
 function serveStandaloneTemplate(): Plugin {
 	const file = resolve('build/standalone.html');
 	return {
-		name: 'c4ish-standalone-template',
+		name: 'docent-standalone-template',
 		configureServer(server) {
 			server.middlewares.use('/standalone.html', (_req, res, next) => {
 				if (!existsSync(file)) return next();

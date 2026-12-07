@@ -14,7 +14,7 @@ afterAll(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 /** A throwaway git repository with one base commit. */
 function repo(files: Record<string, string>) {
-	const root = mkdtempSync(join(tmpdir(), 'c4ish-code-'));
+	const root = mkdtempSync(join(tmpdir(), 'docent-code-'));
 	made.push(root);
 	const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
 	const write = (path: string, text: string) => {

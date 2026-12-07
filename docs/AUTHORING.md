@@ -1,16 +1,16 @@
-# Writing a c4ish model
+# Writing a docent model
 
-A short reference for whoever writes a model: an agent or an engineer. It covers model schema v0 and profile v0. The full contract is `c4ish schema model` and `c4ish schema profile`; larger examples are in the `examples/` directory of the c4ish repository.
+A short reference for whoever writes a model: an agent or an engineer. It covers model schema v0 and profile v0. The full contract is `docent schema model` and `docent schema profile`; larger examples are in the `examples/` directory of the docent repository.
 
 ## The loop
 
 ```bash
-c4ish validate plan.c4ish.json --strict   # schema, references, notation lint, tour coverage
-c4ish view plan.c4ish.json --tour         # local viewer, reloads on save
-c4ish export plan.c4ish.json --tour       # standalone interactive HTML (works offline over file://)
-c4ish tour plan.c4ish.json                # static review pages in ./tour/ (add --png for rasters)
-c4ish render plan.c4ish.json --all        # one SVG per view
-c4ish code plan.c4ish.json                # does every code reference resolve?
+docent validate plan.docent.json --strict   # schema, references, notation lint, tour coverage
+docent view plan.docent.json --tour         # local viewer, reloads on save
+docent export plan.docent.json --tour       # standalone interactive HTML (works offline over file://)
+docent tour plan.docent.json                # static review pages in ./tour/ (add --png for rasters)
+docent render plan.docent.json --all        # one SVG per view
+docent code plan.docent.json                # does every code reference resolve?
 ```
 
 Start with the requirements: write down what the design was asked to do before designing it (see Requirements). Then write the model, run `validate --strict` until it prints `0 error(s), 0 warning(s)`, and look at the tour yourself before handing it to a reviewer. `validate` checks that the model is well formed. It cannot tell whether the design is right or whether something was left out.
@@ -79,7 +79,7 @@ Requirements are the basis of the design, so a reviewer checks them before the d
 
 ## Code references
 
-`code` on an element, or on one of its `parts`, lists where it lives in the repository. Nothing is drawn from it; `c4ish code` checks it against the files.
+`code` on an element, or on one of its `parts`, lists where it lives in the repository. Nothing is drawn from it; `docent code` checks it against the files.
 
 | Form | Names |
 |---|---|
@@ -93,7 +93,7 @@ Requirements are the basis of the design, so a reviewer checks them before the d
 | `src/run.ts#run.case('note.create')` | A case of a switch, by its value |
 
 - **Paths** are relative to the repository root.
-- **A name is the full chain** of named definitions around it, outermost first. Unnamed wrappers, such as a call's arguments, are skipped. When a short name doesn't resolve, `c4ish code` suggests the full one.
+- **A name is the full chain** of named definitions around it, outermost first. Unnamed wrappers, such as a call's arguments, are skipped. When a short name doesn't resolve, `docent code` suggests the full one.
 - **An array entry** is an object in an array literal. Any property whose value is a text or a number names it; choose the one that tells the entries apart. What the entry holds goes under its first such property: `TOOLS[name='list_notes'].run`.
 - **A call statement** is a statement that calls something and declares nothing, such as a route, a command or a test: `router.get('/notes', handler)`. In a chain of calls the name is the first call given a text: `program.command('list').action(run)` is `program.command('list')`. What it holds goes under it: `describe('notes').it('lists')`.
 - **Several references** go on an element that spans several definitions or files.
@@ -102,9 +102,9 @@ Requirements are the basis of the design, so a reviewer checks them before the d
 - **A whole-file reference** stands for whatever the named references into that file don't cover.
 
 ```bash
-c4ish code plan.c4ish.json                    # every reference resolves in the working tree
-c4ish code plan.c4ish.json --base <commit>    # what changed in each since that commit (--json for the full report)
-c4ish code plan.c4ish.json --base <commit> --head <commit>   # between two commits: nothing later or uncommitted is seen
+docent code plan.docent.json                    # every reference resolves in the working tree
+docent code plan.docent.json --base <commit>    # what changed in each since that commit (--json for the full report)
+docent code plan.docent.json --base <commit> --head <commit>   # between two commits: nothing later or uncommitted is seen
 ```
 
 Without `--base`, the references of a removed element are not looked for: its code is gone, and there is no commit to find it at.
@@ -142,7 +142,7 @@ Every element that is code or data says which project pattern it follows, or tha
 A proposed pattern is `{ "id": "api/bounded-read", "label": "bounded read", "family": "api" }`. The family must exist in the profile.
 
 - **`bespoke` and `pattern` exclude each other.** `patterns` (further patterns) may stand beside either.
-- **A pattern can name its reference implementation:** `"code": ["src/notes/list.ts#listNotes"]` on a pattern, in the profile or in `proposedPatterns`, written like any code reference. `c4ish code <profile.json>` checks the ones in a profile.
+- **A pattern can name its reference implementation:** `"code": ["src/notes/list.ts#listNotes"]` on a pattern, in the profile or in `proposedPatterns`, written like any code reference. `docent code <profile.json>` checks the ones in a profile.
 
 ## Relationships
 
@@ -171,7 +171,7 @@ A contract is `{ "id": "listContract", "title": "notes.list", "change": "new", "
 
 ## Sequences
 
-A sequence documents how data flows between containers and components over time. It renders as a standalone sequence diagram (`c4ish render <model> --sequence <id>`, or `--all` as `seq-<id>.svg`) and can animate step-by-step over any C4 view in the viewer (**▶ Flow**).
+A sequence documents how data flows between containers and components over time. It renders as a standalone sequence diagram (`docent render <model> --sequence <id>`, or `--all` as `seq-<id>.svg`) and can animate step-by-step over any C4 view in the viewer (**▶ Flow**).
 
 ```json
 "sequences": [{
@@ -232,11 +232,11 @@ A good order: what changes for the user, the main flows as paths, the patterns i
 ## Comparing two versions
 
 ```bash
-c4ish diff approved.c4ish.json plan.c4ish.json    # two files
-c4ish diff plan.c4ish.json --base <commit>        # the same file at that commit, against the working tree
-c4ish diff ... --only structure                   # keep some aspects (comma-separated)
-c4ish diff ... --json                             # the full comparison
-c4ish diff ... --out review.c4ish.json            # a review model; open with `c4ish view review.c4ish.json --tour`
+docent diff approved.docent.json plan.docent.json    # two files
+docent diff plan.docent.json --base <commit>        # the same file at that commit, against the working tree
+docent diff ... --only structure                   # keep some aspects (comma-separated)
+docent diff ... --json                             # the full comparison
+docent diff ... --out review.docent.json            # a review model; open with `docent view review.docent.json --tour`
 ```
 
 Items are matched by **id**, so ids must not change between versions. An item is `added`, `removed` or `changed`, and a changed item lists each property that differs with its value before and after.
@@ -259,9 +259,9 @@ Items are matched by **id**, so ids must not change between versions. An item is
 A project profile holds the vocabulary a model draws on: element kinds, the pattern catalog, relationship kinds, enforcement, change states and the lint rules. `"extends": "default"` adds to the built-in one. `"replaces": ["patterns", "patternFamilies"]` beside it names the catalogs that take nothing from the built-in one: a project with its own pattern catalog lists them, so that the built-in sample patterns are not there to be used.
 
 ```bash
-c4ish profile                      # the default profile, as JSON
-c4ish profile profile.c4ish.json   # that file as c4ish reads it, with the default merged in
-c4ish code profile.c4ish.json      # do the patterns' reference implementations resolve? (--base says what changed in each)
+docent profile                      # the default profile, as JSON
+docent profile profile.docent.json   # that file as docent reads it, with the default merged in
+docent code profile.docent.json      # do the patterns' reference implementations resolve? (--base says what changed in each)
 ```
 
 - **An element kind states its `category`:** `container` (holds others), `code`, `data` or `product` (a product concept). Leave it out for a kind that is none of these, such as a person or an external system.

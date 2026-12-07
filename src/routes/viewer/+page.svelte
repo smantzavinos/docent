@@ -9,7 +9,7 @@
 	let { data } = $props();
 </script>
 
-<svelte:head><title>c4ish viewer</title></svelte:head>
+<svelte:head><title>docent viewer</title></svelte:head>
 
 <Viewer examples={data.examples} />
 

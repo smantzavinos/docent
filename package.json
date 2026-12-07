@@ -1,7 +1,7 @@
 {
-  "name": "c4ish",
+  "name": "docent",
   "version": "0.1.0",
-  "description": "Reviewable architecture diagrams of a planned software change: JSON model + project profile -> SVG.",
+  "description": "Rapidly understand and communicate software design, architecture, and changes: JSON model + project profile -> interactive views, flows, tours, and SVGs.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -13,12 +13,14 @@
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.cli.json --noEmit",
     "test": "vitest run",
+    "docent": "tsx src/lib/cli/main.ts",
     "c4ish": "tsx src/lib/cli/main.ts",
     "gen:metrics": "node scripts/gen-font-metrics.mjs",
     "gen:schema": "tsx scripts/gen-schema-json.ts",
     "render:examples": "tsx scripts/render-examples.ts"
   },
   "bin": {
+    "docent": "./dist/cli/main.js",
     "c4ish": "./dist/cli/main.js"
   },
   "files": [

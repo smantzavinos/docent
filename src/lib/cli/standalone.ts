@@ -7,7 +7,7 @@ import { viewerRoot } from './serve.js';
 export function standaloneTemplate(rebuild = false): string {
 	const dir = viewerRoot(rebuild);
 	const file = join(dir, 'standalone.html');
-	if (!existsSync(file)) throw new Error(`no standalone viewer template at ${file} (set C4ISH_VIEWER_DIR or run pnpm run build:viewer)`);
+	if (!existsSync(file)) throw new Error(`no standalone viewer template at ${file} (set DOCENT_VIEWER_DIR or run pnpm run build:viewer)`);
 	return readFileSync(file, 'utf8');
 }
 

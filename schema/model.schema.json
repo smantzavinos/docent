@@ -1,7 +1,7 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
-	"$id": "https://c4ish.dev/schema/v0/model.json",
-	"title": "c4ish model (schema v0)",
+	"$id": "https://docent.dev/schema/v0/model.json",
+	"title": "docent model (schema v0)",
 	"type": "object",
 	"required": [
 		"schemaVersion",

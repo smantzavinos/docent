@@ -13,11 +13,11 @@ export interface ViewerInitialData {
 	flow?: string;
 }
 
-export const STANDALONE_STYLE_ID = 'c4ish-style';
-export const STANDALONE_DATA_ID = 'c4ish-data';
-export const STANDALONE_SCRIPT_ID = 'c4ish-app';
-export const STANDALONE_TITLE_MARKER = '__C4ISH_TITLE__';
-export const STANDALONE_DATA_MARKER = '__C4ISH_DATA__';
+export const STANDALONE_STYLE_ID = 'docent-style';
+export const STANDALONE_DATA_ID = 'docent-data';
+export const STANDALONE_SCRIPT_ID = 'docent-app';
+export const STANDALONE_TITLE_MARKER = '__DOCENT_TITLE__';
+export const STANDALONE_DATA_MARKER = '__DOCENT_DATA__';
 
 export interface ResolvedViewerInit {
 	src?: string;
@@ -53,7 +53,7 @@ export function standaloneTitle(model: unknown, fallback?: string): string {
 			? (model as { title: string }).title.trim()
 			: '';
 	const base = title || fallback?.trim() || '';
-	return base ? `${base} — c4ish` : 'c4ish viewer';
+	return base ? `${base} — docent` : 'docent viewer';
 }
 
 /** Default download filename for an exported standalone HTML file. */

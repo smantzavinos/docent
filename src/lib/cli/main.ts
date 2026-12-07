@@ -17,22 +17,22 @@ import type { ViewerInitialData } from '../viewer/standalone.js';
 import { packageRoot, serveViewer } from './serve.js';
 import { renderStandaloneHtml } from './standalone.js';
 
-const USAGE = `c4ish — reviewable architecture diagrams of a planned change
+const USAGE = `docent — understand and communicate software design, architecture, and changes
 
 Usage:
-  c4ish validate <model.json> [--profile p.json] [--strict]
-  c4ish render   <model.json> [--profile p.json] [--view id | --sequence id | --all] [--out file.svg] [--png] [--appendix]
-  c4ish export   <model.json> [--profile p.json] [--out file.html] [--view id | --sequence id | --flow id] [--tour [id]] [--step id] [--rebuild]
-  c4ish tour     <model.json> [--profile p.json] [--tour id] [--out dir] [--png]
-  c4ish view     <model.json> [--profile p.json] [--tour [id]] [--step id] [--port n] [--no-open] [--rebuild]
-  c4ish code     <model.json> [--profile p.json] [--base commit] [--head commit] [--root dir] [--json]
-  c4ish code     <profile.json> [--base commit] [--head commit] [--root dir] [--json]
-  c4ish diff     <old.json> <new.json> [--only aspects] [--json] [--out review.json] [--profile p.json]
-  c4ish diff     <model.json> --base commit [--only aspects] [--json] [--out review.json] [--profile p.json]
-  c4ish profile  [profile.json]
-  c4ish guide
-  c4ish schema   [model | profile]
-  c4ish --version
+  docent validate <model.json> [--profile p.json] [--strict]
+  docent render   <model.json> [--profile p.json] [--view id | --sequence id | --all] [--out file.svg] [--png] [--appendix]
+  docent export   <model.json> [--profile p.json] [--out file.html] [--view id | --sequence id | --flow id] [--tour [id]] [--step id] [--rebuild]
+  docent tour     <model.json> [--profile p.json] [--tour id] [--out dir] [--png]
+  docent view     <model.json> [--profile p.json] [--tour [id]] [--step id] [--port n] [--no-open] [--rebuild]
+  docent code     <model.json> [--profile p.json] [--base commit] [--head commit] [--root dir] [--json]
+  docent code     <profile.json> [--base commit] [--head commit] [--root dir] [--json]
+  docent diff     <old.json> <new.json> [--only aspects] [--json] [--out review.json] [--profile p.json]
+  docent diff     <model.json> --base commit [--only aspects] [--json] [--out review.json] [--profile p.json]
+  docent profile  [profile.json]
+  docent guide
+  docent schema   [model | profile]
+  docent --version
 
 validate  Schema + semantic checks + notation lint. Exit 1 on errors (or warnings with --strict).
 render    Writes SVG. --all renders every view to <out-dir or model dir>/<view>.svg and every
@@ -60,9 +60,9 @@ diff      Compares two versions of a model, item by item, matched by id. The ear
           structure, text, code, presentation or provenance; --only keeps the ones listed
           (comma-separated). --json prints the full comparison. --out writes a review model: the
           later version with one generated tour that walks what differs (open it with
-          "c4ish view <review.json> --tour", or export it with "c4ish tour"). Exit 1 only when a
+          "docent view <review.json> --tour", or export it with "docent tour"). Exit 1 only when a
           version cannot be read.
-profile   Prints a profile as c4ish reads it, as JSON: the file with the default profile merged in
+profile   Prints a profile as docent reads it, as JSON: the file with the default profile merged in
           when it extends it, or the default profile when no file is given. Exit 1 on errors.
 guide     Prints the authoring reference: how to write a model, with one complete example.
 schema    Prints the JSON Schema of a model (default) or a profile.
@@ -144,7 +144,7 @@ function schemaVersion(which: 'model' | 'profile'): number {
 function info(cmd: string | undefined, arg: string | undefined, flags: Map<string, string | true>): number | undefined {
 	if (flags.has('version') || cmd === 'version') {
 		const { version } = readJson(join(packageRoot(), 'package.json')) as { version: string };
-		console.log(`c4ish ${version} (model schema v${schemaVersion('model')}, profile schema v${schemaVersion('profile')})`);
+		console.log(`docent ${version} (model schema v${schemaVersion('model')}, profile schema v${schemaVersion('profile')})`);
 		return 0;
 	}
 	if (cmd === 'guide') {
@@ -299,7 +299,7 @@ async function view(file: string, flags: Map<string, string | true>, errors: num
 			}
 		}
 	});
-	console.error(`c4ish viewer: ${server.url}\n(watching for changes; Ctrl+C to stop)`);
+	console.error(`docent viewer: ${server.url}\n(watching for changes; Ctrl+C to stop)`);
 	return new Promise<number>((done) => {
 		const stop = () => {
 			server.close();
@@ -327,7 +327,7 @@ async function code(file: string, result: ReturnType<typeof check>, flags: Map<s
 	return printCodeReport(file, report, flags, (o) => (o.part ? `${o.element} / ${o.part}` : o.element));
 }
 
-/** `c4ish code <profile.json>`: where the reference implementations of its patterns are. */
+/** `docent code <profile.json>`: where the reference implementations of its patterns are. */
 async function patternCode(file: string, flags: Map<string, string | true>): Promise<number> {
 	const profile = readProfile(file);
 	if (!profile) return 1;
@@ -454,7 +454,7 @@ function diff(first: string, second: string | undefined, flags: Map<string, stri
 		if (typeof review.profile === 'string') review.profile = relative(dirname(out), resolve(dirname(newFile), review.profile));
 		mkdirSync(dirname(out), { recursive: true });
 		writeFileSync(out, JSON.stringify(review, null, '\t') + '\n');
-		console.error(`wrote ${out} (${review.tours![0].steps.length} step(s)); open with: c4ish view ${str('out')} --tour`);
+		console.error(`wrote ${out} (${review.tours![0].steps.length} step(s)); open with: docent view ${str('out')} --tour`);
 	}
 	if (flags.has('json')) {
 		process.stdout.write(JSON.stringify(result, null, '\t') + '\n');
@@ -621,6 +621,6 @@ function exit(code: number): void {
 }
 
 main(process.argv.slice(2)).then(exit, (e) => {
-	console.error(`c4ish: ${(e as Error).message}`);
+	console.error(`docent: ${(e as Error).message}`);
 	exit(2);
 });

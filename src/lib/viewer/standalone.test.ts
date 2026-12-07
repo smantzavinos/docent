@@ -49,14 +49,14 @@ describe('standalone HTML helpers', () => {
 				notes: [{ text: 'close </script> tag and $& token' }]
 			},
 			profile: { profileVersion: 0, extends: 'default' },
-			name: 'design.c4ish.json',
+			name: 'design.docent.json',
 			tour: 'review',
 			step: 'intro'
 		};
 		const html = injectStandaloneHtml(template, payload);
 		expect(html).not.toContain(STANDALONE_TITLE_MARKER);
 		expect(html).not.toContain(STANDALONE_DATA_MARKER);
-		expect(html).toContain('<title>A &amp; B &lt;Design&gt; $&amp; $$ — c4ish</title>');
+		expect(html).toContain('<title>A &amp; B &lt;Design&gt; $&amp; $$ — docent</title>');
 
 		const dataMatch = html.match(new RegExp(`<script type="application/json" id="${STANDALONE_DATA_ID}">([\\s\\S]*?)</script>`));
 		expect(dataMatch).not.toBeNull();
@@ -85,11 +85,11 @@ describe('standalone HTML helpers', () => {
 	});
 
 	it('derives titles and filenames cleanly', () => {
-		expect(standaloneTitle({ title: 'Paged Reads' }, 'model.json')).toBe('Paged Reads — c4ish');
-		expect(standaloneTitle({}, 'model.json')).toBe('model.json — c4ish');
-		expect(standaloneTitle(undefined)).toBe('c4ish viewer');
+		expect(standaloneTitle({ title: 'Paged Reads' }, 'model.json')).toBe('Paged Reads — docent');
+		expect(standaloneTitle({}, 'model.json')).toBe('model.json — docent');
+		expect(standaloneTitle(undefined)).toBe('docent viewer');
 
-		expect(standaloneFilename({ id: 'paged-reads' }, 'model.c4ish.json')).toBe('paged-reads.html');
+		expect(standaloneFilename({ id: 'paged-reads' }, 'model.docent.json')).toBe('paged-reads.html');
 		expect(standaloneFilename({}, 'my plan.json')).toBe('my-plan.html');
 		expect(standaloneFilename(undefined)).toBe('diagram.html');
 	});
@@ -103,12 +103,12 @@ describe('resolveViewerInit', () => {
 
 	it('prefers ?src= over initial and examples', () => {
 		const r = resolveViewerInit(
-			new URLSearchParams('src=/__c4ish/model.json&name=live.json'),
+			new URLSearchParams('src=/__docent/model.json&name=live.json'),
 			'#tour=t1&step=s1',
 			{ model: { title: 'Embedded' }, tour: 'embedded-tour' },
 			examples
 		);
-		expect(r.src).toBe('/__c4ish/model.json');
+		expect(r.src).toBe('/__docent/model.json');
 		expect(r.model).toBeUndefined();
 		expect(r.sourceName).toBe('live.json');
 		expect(r.initialTour).toEqual({ tour: 't1', step: 's1' });

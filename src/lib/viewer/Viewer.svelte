@@ -53,7 +53,7 @@
 	} = $props();
 
 	// Deep links: ?example=<id>&view=<id>&select=<id>&highlight=<key,key>&only=changes
-	// Served models (c4ish view): ?src=<model url>[&profile=<url>][&live=<server-sent events url>][&name=<label>]
+	// Served models (docent view): ?src=<model url>[&profile=<url>][&live=<server-sent events url>][&name=<label>]
 	const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 	const init = untrack(() => resolveViewerInit(params, typeof location === 'undefined' ? '' : location.hash, initial, examples));
 	const src = init.src;
@@ -1005,7 +1005,7 @@
 			<button class="icon left-toggle" aria-expanded={leftOpen} aria-label="Title, review focus and key" onclick={() => (leftOpen = !leftOpen)}>
 				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h13M1.5 8h13M1.5 12.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
 			</button>
-			<strong class="brand">c4ish</strong>
+			<strong class="brand">docent</strong>
 			<span class="src" title="Loaded model">{sourceName}</span>
 			{@render zoomControls()}
 			<button class="icon menu-toggle" class:active={filter.onlyChanges || filter.highlight.length > 0} aria-expanded={menuOpen} aria-label="Model, filters and export" onclick={() => (menuOpen = !menuOpen)}>
@@ -1038,7 +1038,7 @@
 					{/if}
 				</svg>
 			</button>
-			<strong class="brand">c4ish</strong>
+			<strong class="brand">docent</strong>
 			{@render picker()}
 			{@render filePicker()}
 			<span class="src" title="Loaded model">{sourceName}</span>
