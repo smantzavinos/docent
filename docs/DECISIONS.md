@@ -1,4 +1,4 @@
-# c4ish — design decisions
+# docent — design decisions
 
 A dated log; later entries can supersede earlier ones. See [`DESIGN.md`](DESIGN.md) for the current design.
 
@@ -131,3 +131,7 @@ A dated log; later entries can supersede earlier ones. See [`DESIGN.md`](DESIGN.
 ## 2026-12-02 — Standalone HTML export
 
 80. **One prebuilt IIFE viewer shell, injected with model data at export time.** Rather than bundling at CLI runtime (incompatible with Nix/npm installs that prune `devDependencies`) or post-processing SvelteKit's multi-chunk ESM output (which breaks under `file://`), `scripts/build-standalone.ts` compiles a tiny Svelte 5 entry (`src/standalone/main.ts`) mounting the exact same `Viewer.svelte` component as a single classic IIFE script with CSS and Latin Noto Sans `.woff2` fonts inlined into `build/standalone.html`. `src/lib/viewer/standalone.ts` shares the HTML template, escaping (`<`, `>`, `&`, `\u2028`, `\u2029`, no literal `<script`/`</script>` tokens inside the script body), and initial-state precedence (`?src=` → embedded `initial` → `examples`; URL params/hash override embedded defaults) across the build script, `c4ish export`, and the viewer's **Export HTML** button (which fetches `/standalone.html` in server mode or re-serializes directly from its own `#c4ish-style`/`#c4ish-app` elements inside a standalone file). `history.replaceState` is guarded for strict `file://` and sandboxed iframe origins. No new dependencies.
+
+## 2026-12-07 — Renamed to docent
+
+81. **Renamed from `c4ish` to `docent`.** The tool grew well beyond diagram generation into rapidly understanding and communicating software design, architecture, and changes (interactive views, animated flows, guided tours, diffs, code references, and offline HTML exports). The package, primary CLI binary, schema `$id` URIs (`https://docent.dev/schema/v0/...`), local viewer routes (`/__docent/...`), standalone HTML markers (`docent-*`, `__DOCENT_*__`), environment variable (`DOCENT_VIEWER_DIR`), and example file convention (`*.docent.json`) now use `docent`. Temporary compatibility aliases remain for `c4ish` (CLI binary, Nix package attribute, pnpm script, and `C4ISH_VIEWER_DIR` env fallback) while external repositories and skills migrate.

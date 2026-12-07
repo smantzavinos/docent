@@ -1,5 +1,5 @@
 /**
- * JSON Schemas (draft-07) for c4ish models and profiles, schema v0.
+ * JSON Schemas (draft-07) for docent models and profiles, schema v0.
  * `pnpm gen:schema` writes them to `schema/*.json` for editors and other tools.
  */
 
@@ -43,8 +43,8 @@ const patternDef = {
 
 export const modelSchema = {
 	$schema: 'http://json-schema.org/draft-07/schema#',
-	$id: 'https://c4ish.dev/schema/v0/model.json',
-	title: 'c4ish model (schema v0)',
+	$id: 'https://docent.dev/schema/v0/model.json',
+	title: 'docent model (schema v0)',
 	type: 'object',
 	required: ['schemaVersion', 'title', 'views', 'elements'],
 	additionalProperties: false,
@@ -379,8 +379,8 @@ const record = (value: Record<string, unknown>) => ({ type: 'object', additional
 
 export const profileSchema = {
 	$schema: 'http://json-schema.org/draft-07/schema#',
-	$id: 'https://c4ish.dev/schema/v0/profile.json',
-	title: 'c4ish profile (schema v0)',
+	$id: 'https://docent.dev/schema/v0/profile.json',
+	title: 'docent profile (schema v0)',
 	type: 'object',
 	required: ['profileVersion', 'id', 'title'],
 	additionalProperties: false,

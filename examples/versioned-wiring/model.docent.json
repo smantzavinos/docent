@@ -4,7 +4,7 @@
 	"id": "versioned-wiring",
 	"title": "Event contracts: version-pinned wiring",
 	"summary": "Services pin the exact event-contract version they provide or require; the wiring page shows and edits those pins.",
-	"profile": "../profile.c4ish.json",
+	"profile": "../profile.docent.json",
 	"provenance": {
 		"baseline": "example",
 		"note": "Invented example mirroring a real versioned-entity wiring change."

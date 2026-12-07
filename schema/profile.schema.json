@@ -1,7 +1,7 @@
 {
 	"$schema": "http://json-schema.org/draft-07/schema#",
-	"$id": "https://c4ish.dev/schema/v0/profile.json",
-	"title": "c4ish profile (schema v0)",
+	"$id": "https://docent.dev/schema/v0/profile.json",
+	"title": "docent profile (schema v0)",
 	"type": "object",
 	"required": [
 		"profileVersion",

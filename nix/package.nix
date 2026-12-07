@@ -10,7 +10,7 @@
 }:
 
 stdenv.mkDerivation (finalAttrs: {
-  pname = "c4ish";
+  pname = "docent";
   version = (lib.importJSON ../package.json).version;
 
   # Everything tracked except the Nix files, so editing them does not rebuild the package.
@@ -53,14 +53,16 @@ stdenv.mkDerivation (finalAttrs: {
     rm -r node_modules
     CI=true pnpm install --offline --prod --frozen-lockfile --ignore-scripts
 
-    mkdir -p $out/lib/c4ish $out/bin
-    cp -r package.json dist build schema grammars node_modules $out/lib/c4ish/
-    install -Dm644 docs/AUTHORING.md $out/lib/c4ish/docs/AUTHORING.md
+    mkdir -p $out/lib/docent $out/bin
+    cp -r package.json dist build schema grammars node_modules $out/lib/docent/
+    install -Dm644 docs/AUTHORING.md $out/lib/docent/docs/AUTHORING.md
 
     # ImageMagick is only used by --png; a `magick` already on PATH wins.
-    makeWrapper ${lib.getExe nodejs_22} $out/bin/c4ish \
-      --add-flags $out/lib/c4ish/dist/cli/main.js \
+    makeWrapper ${lib.getExe nodejs_22} $out/bin/docent \
+      --add-flags $out/lib/docent/dist/cli/main.js \
       --suffix PATH : ${lib.makeBinPath [ imagemagick ]}
+    # Temporary compatibility alias for the previous name.
+    ln -s docent $out/bin/c4ish
 
     runHook postInstall
   '';
@@ -69,27 +71,28 @@ stdenv.mkDerivation (finalAttrs: {
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
-    model=$PWD/examples/paged-reads/model.c4ish.json
-    (cd "$TMPDIR" && $out/bin/c4ish validate "$model" && $out/bin/c4ish render "$model" --out "$TMPDIR/check.svg")
+    model=$PWD/examples/paged-reads/model.docent.json
+    (cd "$TMPDIR" && $out/bin/docent validate "$model" && $out/bin/docent render "$model" --out "$TMPDIR/check.svg")
     test -s "$TMPDIR/check.svg"
-    (cd "$TMPDIR" && $out/bin/c4ish export "$model" --tour --out "$TMPDIR/check.html")
-    grep -q 'id="c4ish-data"' "$TMPDIR/check.html"
-    $out/bin/c4ish --version | grep -q "^c4ish ${finalAttrs.version} "
-    $out/bin/c4ish guide | grep -q '"schemaVersion"'
-    $out/bin/c4ish schema profile | grep -q profileVersion
+    (cd "$TMPDIR" && $out/bin/docent export "$model" --tour --out "$TMPDIR/check.html")
+    grep -q 'id="docent-data"' "$TMPDIR/check.html"
+    $out/bin/docent --version | grep -q "^docent ${finalAttrs.version} "
+    $out/bin/c4ish --version | grep -q "^docent ${finalAttrs.version} "
+    $out/bin/docent guide | grep -q '"schemaVersion"'
+    $out/bin/docent schema profile | grep -q profileVersion
     # Named code references need the shipped grammars.
     root=$PWD
-    (cd "$TMPDIR" && $out/bin/c4ish code "$model" --root "$root" | grep -q 'resolved .*schema.ts#tables.stockItems  L10')
+    (cd "$TMPDIR" && $out/bin/docent code "$model" --root "$root" | grep -q 'resolved .*schema.ts#tables.stockItems  L10')
     # A model equals itself, and a review model of the comparison still validates.
-    (cd "$TMPDIR" && $out/bin/c4ish diff "$model" "$model" --out "$TMPDIR/review.json" | grep -q ': 0 difference(s)' && $out/bin/c4ish validate "$TMPDIR/review.json")
+    (cd "$TMPDIR" && $out/bin/docent diff "$model" "$model" --out "$TMPDIR/review.json" | grep -q ': 0 difference(s)' && $out/bin/docent validate "$TMPDIR/review.json")
     runHook postInstallCheck
   '';
 
   meta = {
-    description = "Reviewable architecture diagrams of a planned software change";
-    homepage = "https://github.com/smantzavinos/c4ish";
+    description = "Rapidly understand and communicate software design, architecture, and changes";
+    homepage = "https://github.com/smantzavinos/docent";
     license = lib.licenses.mit;
-    mainProgram = "c4ish";
+    mainProgram = "docent";
     platforms = lib.platforms.unix;
   };
 })

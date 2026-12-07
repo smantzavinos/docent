@@ -1,5 +1,5 @@
 // Generates src/lib/text/metrics.ts: Noto Sans advance widths (1/1000 em) for the
-// weights c4ish renders with. Source: @fontsource/noto-sans (OFL). Run: pnpm gen:metrics
+// weights docent renders with. Source: @fontsource/noto-sans (OFL). Run: pnpm gen:metrics
 import * as fontkit from 'fontkit';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

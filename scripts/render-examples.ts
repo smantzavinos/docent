@@ -1,4 +1,4 @@
-// Validates and renders every examples/*/model.c4ish.json view to <dir>/<view>.svg (+ .png with --png),
+// Validates and renders every examples/*/model.docent.json view to <dir>/<view>.svg (+ .png with --png),
 // and exports each tour to <dir>/tour/ (one sub-directory per tour when there are several).
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { exportTour } from '../src/lib/render/tour-export.js';
 const png = process.argv.includes('--png');
 let failed = false;
 for (const dir of readdirSync('examples', { withFileTypes: true }).filter((d) => d.isDirectory())) {
-	const file = join('examples', dir.name, 'model.c4ish.json');
+	const file = join('examples', dir.name, 'model.docent.json');
 	if (!existsSync(file)) continue;
 	let modelJson: { profile?: string };
 	let profileJson: unknown;

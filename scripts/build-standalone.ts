@@ -24,7 +24,7 @@ const result = await build({
 			input: resolve(root, 'src/standalone/main.ts'),
 			output: {
 				format: 'iife',
-				name: 'C4ishViewer',
+				name: 'DocentViewer',
 				codeSplitting: false
 			}
 		}

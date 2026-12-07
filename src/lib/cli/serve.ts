@@ -1,4 +1,4 @@
-// `c4ish view`: serve the built offline viewer, feed it one model (+ profile) from disk and
+// `docent view`: serve the built offline viewer, feed it one model (+ profile) from disk and
 // live-reload it when either file changes. Dependency-free: node:http + fs.watch + server-sent events.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const API = '/__c4ish';
+const API = '/__docent';
 const MIME: Record<string, string> = {
 	'.html': 'text/html; charset=utf-8',
 	'.js': 'text/javascript; charset=utf-8',
@@ -34,32 +34,32 @@ export interface ViewOptions {
 	onChange?: () => void;
 }
 
-/** The package root (the directory holding c4ish's package.json), from this file's location. */
+/** The package root (the directory holding docent's package.json), from this file's location. */
 export function packageRoot(): string {
 	let dir = dirname(fileURLToPath(import.meta.url));
 	for (let i = 0; i < 6; i++) {
 		const pj = join(dir, 'package.json');
 		if (existsSync(pj)) {
 			try {
-				if ((JSON.parse(readFileSync(pj, 'utf8')) as { name?: unknown }).name === 'c4ish') return dir;
+				if ((JSON.parse(readFileSync(pj, 'utf8')) as { name?: unknown }).name === 'docent') return dir;
 			} catch {
 				/* ignore malformed ancestor package.json */
 			}
 		}
 		dir = dirname(dir);
 	}
-	throw new Error('cannot locate the c4ish package root');
+	throw new Error('cannot locate the docent package root');
 }
 
-/** The static viewer build: C4ISH_VIEWER_DIR, else <package>/build, built on demand in a source checkout. */
+/** The static viewer build: DOCENT_VIEWER_DIR, else <package>/build, built on demand in a source checkout. */
 export function viewerRoot(rebuild = false): string {
-	const env = process.env.C4ISH_VIEWER_DIR;
+	const env = process.env.DOCENT_VIEWER_DIR ?? process.env.C4ISH_VIEWER_DIR;
 	if (env) return resolve(env);
 	const root = packageRoot();
 	const build = join(root, 'build');
 	const has = existsSync(join(build, 'viewer', 'index.html')) && existsSync(join(build, 'standalone.html'));
 	if (has && !rebuild) return build;
-	if (!existsSync(join(root, 'vite.config.ts'))) throw new Error(`no viewer build at ${build} (set C4ISH_VIEWER_DIR)`);
+	if (!existsSync(join(root, 'vite.config.ts'))) throw new Error(`no viewer build at ${build} (set DOCENT_VIEWER_DIR)`);
 	console.error(has ? 'rebuilding the viewer…' : 'viewer not built yet — building it once…');
 	execFileSync('npx', ['vite', 'build'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
 	execFileSync('npx', ['tsx', 'scripts/build-standalone.ts'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });

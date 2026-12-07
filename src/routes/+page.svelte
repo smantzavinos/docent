@@ -8,12 +8,12 @@
 	let { data } = $props();
 </script>
 
-<svelte:head><title>c4ish examples</title></svelte:head>
+<svelte:head><title>docent examples</title></svelte:head>
 
 <main>
 	<header>
-		<h1>c4ish</h1>
-		<p>JSON model + project profile → reviewable architecture diagrams of a planned change. These SVGs are rendered by the library from <code>examples/</code>.</p>
+		<h1>docent</h1>
+		<p>JSON model + project profile → interactive views, flows, tours, and SVGs for understanding software design, architecture, and changes. Rendered by the library from <code>examples/</code>.</p>
 		<nav>
 			{#each data.diagrams as d (d.example + d.view)}
 				<a href="#{d.example}-{d.view}">{d.example} / {d.view}</a>

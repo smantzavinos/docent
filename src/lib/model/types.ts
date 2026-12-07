@@ -1,5 +1,5 @@
 /**
- * c4ish schema v0 — TypeScript types for models and profiles.
+ * docent schema v0 — TypeScript types for models and profiles.
  *
  * The JSON Schemas in `./schema.ts` mirror these types; keep them in sync.
  */
@@ -235,7 +235,7 @@ export interface Element {
 	views?: string[];
 	/**
 	 * `removed`: an earlier version of the model had this item and this version does not. Written by
-	 * `c4ish diff --out` so the item can still be drawn; not for authoring.
+	 * `docent diff --out` so the item can still be drawn; not for authoring.
 	 */
 	revision?: 'removed';
 }
@@ -344,7 +344,7 @@ export interface Profile {
 	profileVersion: 0;
 	id: string;
 	title: string;
-	/** "default" = the built-in c4ish default profile; entries here override/add. */
+	/** "default" = the built-in docent default profile; entries here override/add. */
 	extends?: string;
 	/** Catalogs that take nothing from the extended profile: they hold only this profile's entries. */
 	replaces?: ProfileCatalog[];
@@ -425,7 +425,7 @@ export interface EnforcementDef {
 
 export interface ChangeStateDef {
 	label: string;
-	/** Visual treatment from the c4ish change vocabulary. */
+	/** Visual treatment from the docent change vocabulary. */
 	style: 'new' | 'modified' | 'reused' | 'removed';
 	badge?: string;
 }

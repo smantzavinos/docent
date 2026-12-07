@@ -4,7 +4,7 @@
 	"id": "paged-reads",
 	"title": "Stock items: bounded paged reads",
 	"summary": "Replace the all-items collector with independent, bounded, authorised reads and a sealed page cursor.",
-	"profile": "../profile.c4ish.json",
+	"profile": "../profile.docent.json",
 	"provenance": {
 		"baseline": "example",
 		"note": "Invented example mirroring a real secure paged-reads change."

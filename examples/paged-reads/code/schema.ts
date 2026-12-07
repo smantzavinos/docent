@@ -1,5 +1,5 @@
 // Sample code for the paged-reads example model. Its only job is to give the model's "code"
-// references something to point at; `c4ish code examples/paged-reads/model.c4ish.json` resolves them.
+// references something to point at; `docent code examples/paged-reads/model.docent.json` resolves them.
 import { table } from './table.js';
 
 /** Fields every tenant-scoped row carries. */

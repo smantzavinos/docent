@@ -34,7 +34,7 @@ const writeIn = (dir: string) => (path: string, text: string) => {
  * submodule, `base` the commit that added it.
  */
 function rootWithSubmodule() {
-	const dir = mkdtempSync(join(tmpdir(), 'c4ish-sub-'));
+	const dir = mkdtempSync(join(tmpdir(), 'docent-sub-'));
 	made.push(dir);
 	const [origin, root] = [join(dir, 'origin'), join(dir, 'root')];
 	mkdirSync(origin);

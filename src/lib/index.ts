@@ -1,4 +1,4 @@
-// c4ish public API. Everything here is DOM-free and runs in Node and the browser.
+// docent public API. Everything here is DOM-free and runs in Node and the browser.
 export type * from './model/types.js';
 export { modelSchema, profileSchema } from './model/schema.js';
 export { validateModel, validateModelSchema, validateProfileSchema, type Diagnostic } from './model/validate.js';

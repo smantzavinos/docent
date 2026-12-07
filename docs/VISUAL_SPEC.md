@@ -1,8 +1,8 @@
-# c4ish — Visual specification (v0)
+# docent — Visual specification (v0)
 
 **Status:** revised for phase 2 (DECISIONS 19–23) · **Date:** 2026-10-21
 
-This page fixes how a c4ish diagram looks. It's written before the renderer and is the yardstick for it: if the SVG and this page disagree, one of them is a bug.
+This page fixes how a docent diagram looks. It's written before the renderer and is the yardstick for it: if the SVG and this page disagree, one of them is a bug.
 
 The bar: **a reviewer understands what changes, which patterns are used and where the risk is within about two minutes per diagram.** Everything here serves that. A box isn't a paragraph. Colour isn't decoration. A reader should never need prose to tell what's new.
 
@@ -45,7 +45,7 @@ The bar: **a reviewer understands what changes, which patterns are used and wher
 
 - **Diagram first.** The right column (330px) holds the numbered notes, then the compact key. If the diagram is much wider than tall (aspect > 2.4), both go below it instead.
 - **Review focus** is the view's `focus` list. It's the one thing the author most wants checked, so it sits under the title, before the picture.
-- **Details and contracts are not printed on the page.** `c4ish render --appendix` writes `<out>.appendix.md` with notes, lettered details (A, B, …), connector details and contracts (C1, …); the letter and contract tags on the diagram point into it. The viewer shows the same content in its side panel.
+- **Details and contracts are not printed on the page.** `docent render --appendix` writes `<out>.appendix.md` with notes, lettered details (A, B, …), connector details and contracts (C1, …); the letter and contract tags on the diagram point into it. The viewer shows the same content in its side panel.
 
 ## 3. Typography and spacing
 
@@ -110,7 +110,7 @@ Change state never touches the header (that's the pattern's).
 
 Context recedes; what changes, what's proposed and what's at risk stands out. Removed stays in place, never deleted.
 
-**Dropped** (`revision: "removed"`, written by `c4ish diff --out`): the item is only in the earlier version of the model. It is drawn like removed, but the border is red (`#dc2626`), 2 wide, and a solid red `DROPPED` badge replaces the change badge. A dropped connector is red, dashed, with a `−` badge and a struck-through red label. A dropped connector differs from a "nothing enforces" one (also red) by its dash, its badge and its struck label. Both have a key row.
+**Dropped** (`revision: "removed"`, written by `docent diff --out`): the item is only in the earlier version of the model. It is drawn like removed, but the border is red (`#dc2626`), 2 wide, and a solid red `DROPPED` badge replaces the change badge. A dropped connector is red, dashed, with a `−` badge and a struck-through red label. A dropped connector differs from a "nothing enforces" one (also red) by its dash, its badge and its struck label. Both have a key row.
 
 ### 4.2 Lifecycle
 

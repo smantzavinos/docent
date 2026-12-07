@@ -1,6 +1,6 @@
-import profile from '../../../examples/profile.c4ish.json';
-import pagedReads from '../../../examples/paged-reads/model.c4ish.json';
-import versionedWiring from '../../../examples/versioned-wiring/model.c4ish.json';
+import profile from '../../../examples/profile.docent.json';
+import pagedReads from '../../../examples/paged-reads/model.docent.json';
+import versionedWiring from '../../../examples/versioned-wiring/model.docent.json';
 
 export const prerender = true;
 // The viewer lays out in the browser (ELK runs client-side); the shell is prerendered.

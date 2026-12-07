@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { serveViewer, viewerPath } from './serve.js';
 
-describe('c4ish view server', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'c4ish-view-'));
+describe('docent view server', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'docent-view-'));
 	mkdirSync(join(dir, 'build', 'viewer'), { recursive: true });
 	writeFileSync(join(dir, 'build', 'viewer', 'index.html'), '<!doctype html><title>viewer</title>');
-	writeFileSync(join(dir, 'build', 'standalone.html'), '<!doctype html><title>__C4ISH_TITLE__</title><script type="application/json" id="c4ish-data">__C4ISH_DATA__</script>');
+	writeFileSync(join(dir, 'build', 'standalone.html'), '<!doctype html><title>__DOCENT_TITLE__</title><script type="application/json" id="docent-data">__DOCENT_DATA__</script>');
 	writeFileSync(join(dir, 'profile.json'), '{"extends":"default"}');
 	writeFileSync(join(dir, 'model.json'), JSON.stringify({ profile: './profile.json', tours: [{ id: 'review' }] }));
-	process.env.C4ISH_VIEWER_DIR = join(dir, 'build');
+	process.env.DOCENT_VIEWER_DIR = join(dir, 'build');
 	let close = () => {};
 	afterAll(() => close());
 
@@ -19,9 +19,9 @@ describe('c4ish view server', () => {
 		const p = viewerPath({ name: 'm.json', profile: true, tour: 'review', step: 'write' });
 		const u = new URL(p, 'http://x');
 		expect(u.pathname).toBe('/viewer/');
-		expect(u.searchParams.get('src')).toBe('/__c4ish/model.json');
-		expect(u.searchParams.get('profile')).toBe('/__c4ish/profile.json');
-		expect(u.searchParams.get('live')).toBe('/__c4ish/events');
+		expect(u.searchParams.get('src')).toBe('/__docent/model.json');
+		expect(u.searchParams.get('profile')).toBe('/__docent/profile.json');
+		expect(u.searchParams.get('live')).toBe('/__docent/events');
 		expect(u.hash).toBe('#tour=review&step=write');
 	});
 
@@ -31,12 +31,12 @@ describe('c4ish view server', () => {
 		const origin = new URL(s.url).origin;
 		expect(s.url).toContain('#tour=review');
 		expect(await (await fetch(`${origin}/viewer/`)).text()).toContain('<title>viewer</title>');
-		expect(await (await fetch(`${origin}/standalone.html`)).text()).toContain('__C4ISH_DATA__');
-		expect((await (await fetch(`${origin}/__c4ish/model.json`)).json()).profile).toBe('./profile.json');
-		expect((await (await fetch(`${origin}/__c4ish/profile.json`)).json()).extends).toBe('default');
+		expect(await (await fetch(`${origin}/standalone.html`)).text()).toContain('__DOCENT_DATA__');
+		expect((await (await fetch(`${origin}/__docent/model.json`)).json()).profile).toBe('./profile.json');
+		expect((await (await fetch(`${origin}/__docent/profile.json`)).json()).extends).toBe('default');
 		expect((await fetch(`${origin}/nope.js`)).status).toBe(404);
 
-		const res = await fetch(`${origin}/__c4ish/events`);
+		const res = await fetch(`${origin}/__docent/events`);
 		const reader = res.body!.getReader();
 		await reader.read(); // retry: preamble
 		setTimeout(() => writeFileSync(join(dir, 'model.json'), JSON.stringify({ profile: './profile.json', tours: [] })), 50);

@@ -1,13 +1,13 @@
 import type { Profile } from '../model/types.js';
 
 /**
- * The generic c4ish default profile. Projects extend it (`"extends": "default"`)
+ * The generic docent default profile. Projects extend it (`"extends": "default"`)
  * and add their own pattern catalog, kinds and notation.
  */
 export const defaultProfile: Profile = {
 	profileVersion: 0,
 	id: 'default',
-	title: 'c4ish default',
+	title: 'docent default',
 	elementKinds: {
 		system: { label: 'System', icon: 'system', category: 'container' },
 		container: { label: 'Container', icon: 'container', category: 'container' },

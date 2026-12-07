@@ -1,7 +1,7 @@
 import { check, renderSequence, renderView } from '../lib/index.js';
-import profile from '../../examples/profile.c4ish.json';
-import pagedReads from '../../examples/paged-reads/model.c4ish.json';
-import versionedWiring from '../../examples/versioned-wiring/model.c4ish.json';
+import profile from '../../examples/profile.docent.json';
+import pagedReads from '../../examples/paged-reads/model.docent.json';
+import versionedWiring from '../../examples/versioned-wiring/model.docent.json';
 import type { PageLoad } from './$types';
 
 export const prerender = true;

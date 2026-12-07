@@ -1,4 +1,4 @@
-// Svelte viewer components (browser). Import from `c4ish/viewer`.
+// Svelte viewer components (browser). Import from `docent/viewer`.
 export { default as Viewer } from './Viewer.svelte';
 export { default as DiagramCanvas } from './DiagramCanvas.svelte';
 export { default as DiagramNode } from './DiagramNode.svelte';

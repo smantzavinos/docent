@@ -1,10 +1,10 @@
-# c4ish — Design (draft)
+# docent — Design (draft)
 
 Status: draft for discussion. Concepts first; the JSON contract is a sketch to be settled by modelling 2–3 real changes (see [`PLAN.md`](PLAN.md)).
 
 ## 1. Purpose
 
-Render a **planned change** to a software system so a human can review it in minutes. The model is written by an agent or engineer, validated by c4ish against a **project profile**, laid out automatically, adjusted by hand if needed, and exported.
+Render a **planned change** to a software system so a human can review it in minutes. The model is written by an agent or engineer, validated by docent against a **project profile**, laid out automatically, adjusted by hand if needed, and exported.
 
 The questions a diagram must answer at a glance:
 1. What changes for the user? (product view)
@@ -74,13 +74,13 @@ A model can list the scenarios the change must make possible, by id and title. E
 ### Code references
 An element, or one of its parts, can name the code it stands for: `code: ["path", "path#Name", "path#Outer.Inner"]`, and by a label where the code declares no name: an array entry, a call statement, a case. This ties a model to code; it does not derive one from the other.
 - A reference is a **name**, found by parsing the file (tree-sitter). No line numbers or syntax-tree nodes are stored, so a reference survives edits around it.
-- `c4ish code` resolves every reference in the working tree (or at a head commit) and, given a base commit, at that commit. It reports what happened to each, and which references contain each changed line.
+- `docent code` resolves every reference in the working tree (or at a head commit) and, given a base commit, at that commit. It reports what happened to each, and which references contain each changed line.
 - The report states facts. What a difference means (is this element allowed to change?) belongs to whoever calls it.
 
 The rules are in DECISIONS 33–41 and 56–62.
 
 ### Two versions of a model
-A model changes after it is reviewed. `c4ish diff` compares two versions item by item, matched by id, and says what was added, removed and changed.
+A model changes after it is reviewed. `docent diff` compares two versions item by item, matched by id, and says what was added, removed and changed.
 - Every difference has an **aspect**: structure, text, code, presentation or provenance. A reader who cares only whether the design changed keeps `structure`.
 - The comparison can be turned into a **review model**: the later version with one generated tour that walks only what differs. Elements and relationships that are gone are drawn in their place, marked as dropped.
 - As with code references, the comparison states facts. Which differences need someone's attention belongs to whoever calls it.
@@ -92,7 +92,7 @@ Something deliberately missing is stated: a grey italic caption where it would b
 
 ## 3. Profiles
 
-A **profile** is project-owned data: element types and variations (with catalog links), relationship kinds and directions, enforcement levels, lifecycle states, and the notation for each view (shapes, line styles, colours, glyphs). c4ish ships a default generic profile; projects extend or replace it.
+A **profile** is project-owned data: element types and variations (with catalog links), relationship kinds and directions, enforcement levels, lifecycle states, and the notation for each view (shapes, line styles, colours, glyphs). docent ships a default generic profile; projects extend or replace it.
 
 **Notation rules** are part of the profile and run as lint:
 - every connector states its enforcement;
@@ -102,7 +102,7 @@ A **profile** is project-owned data: element types and variations (with catalog 
 
 ### Tours
 
-A **tour** is an authored walkthrough of the change for review. Each step is a view plus the state a reviewer could set by hand: what is lit (`focus`, `select`, legend `highlight` keys), an ordered `path` of connectors (numbered on the drawing), which notes to show, plus short narration. The viewer plays it as a step card. The CLI exports it as static pages. Lint checks references and path contiguity. It warns, per tour, about changes, proposals, risks and divergences that no step *points at* through focus, select, a path or a named note. Broad highlights are fine for an overview step but don't count. A good review tour follows: what changes for the user → main flows as paths → patterns in use → proposed patterns → removed/reused → risks. See DECISIONS 24–29. `c4ish view <model> --tour` opens it in the viewer with live reload.
+A **tour** is an authored walkthrough of the change for review. Each step is a view plus the state a reviewer could set by hand: what is lit (`focus`, `select`, legend `highlight` keys), an ordered `path` of connectors (numbered on the drawing), which notes to show, plus short narration. The viewer plays it as a step card. The CLI exports it as static pages. Lint checks references and path contiguity. It warns, per tour, about changes, proposals, risks and divergences that no step *points at* through focus, select, a path or a named note. Broad highlights are fine for an overview step but don't count. A good review tour follows: what changes for the user → main flows as paths → patterns in use → proposed patterns → removed/reused → risks. See DECISIONS 24–29. `docent view <model> --tour` opens it in the viewer with live reload.
 
 ```json
 "tours": [{ "id": "review", "title": "Review: wiring writes", "steps": [  // excerpt; read-path ids illustrative
