@@ -7,7 +7,7 @@ import { changeStyle, isDropped } from '../render/node.js';
  *
  * Filter keys match `LegendItem.filter` (comma-separated lists are expanded):
  *   pattern:<id> · pattern:none · pattern:bespoke · change:<new|modified|reused|removed> · area:<id> ·
- *   lifecycle:<id> · edge:<edge-style key, e.g. enf:platform or kind:calls>
+ *   lifecycle:<id> · edge:<edge-style key, e.g. enf:platform or kind:calls> · requirement:<id>
  */
 export interface FilterState {
 	/** Highlighted keys; when non-empty, everything not matching is dimmed. */
@@ -75,11 +75,15 @@ export function itemKeys(d: Diagram): Map<string, Set<string>> {
 			if (e.lifecycle) keys.add(`lifecycle:${e.lifecycle}`);
 			const area = d.scene.nodes.get(n.id)?.area;
 			if (area) keys.add(`area:${area}`);
+			for (const r of e.satisfies ?? []) keys.add(`requirement:${r}`);
 		}
 		out.set(n.id, keys);
 	}
 	for (const e of d.edges) {
-		out.set(e.id, new Set([`edge:${e.style.key}`, isDropped(e.rel) ? 'revision:removed' : `change:${changeStyle(profile, e.rel.change)}`]));
+		out.set(
+			e.id,
+			new Set([`edge:${e.style.key}`, isDropped(e.rel) ? 'revision:removed' : `change:${changeStyle(profile, e.rel.change)}`, ...(e.rel.satisfies ?? []).map((r) => `requirement:${r}`)])
+		);
 	}
 	return out;
 }

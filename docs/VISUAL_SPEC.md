@@ -34,6 +34,7 @@ The bar: **a reviewer understands what changes, which patterns are used and wher
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ Title (22/700)                                                           │
 │ Subtitle (13.5/400, muted)                                               │
+│ ┃ REQUIREMENTS   R1 …  R2 … [DERIVED · CONFIRM]                          │
 │ ┃ REVIEW FOCUS  · bullet · bullet                                        │
 │                                                                          │
 │ ┌─────────────── diagram ───────────────┐   NOTES  ① ② ③ …               │
@@ -44,6 +45,7 @@ The bar: **a reviewer understands what changes, which patterns are used and wher
 ```
 
 - **Diagram first.** The right column (330px) holds the numbered notes, then the compact key. If the diagram is much wider than tall (aspect > 2.4), both go below it instead.
+- **Requirements** come first, above the review focus, on every view of a model that has them: the design is reviewed against them, so they are read before the picture. A pale amber card with a 4px amber (`#b45309`) left rule and the caps label "REQUIREMENTS". Rows are grouped by kind (requirements, constraints, out of scope, assumptions; caps 9/700 muted headers): the id in 12.5/700 ink, the statement in 12.5/400 ink, the source under it in 11/400 muted. A derived requirement carries an outlined amber tag **DERIVED · CONFIRM** at the right edge. In page chrome and the sidebar, amber marks requirements only—distinct from tour blue and ink review focus, and kept off diagram nodes (on diagram edges, amber remains `our code` enforcement).
 - **Review focus** is the view's `focus` list. It's the one thing the author most wants checked, so it sits under the title, before the picture.
 - **Details and contracts are not printed on the page.** `docent render --appendix` writes `<out>.appendix.md` with notes, lettered details (A, B, …), connector details and contracts (C1, …); the letter and contract tags on the diagram point into it. The viewer shows the same content in its side panel.
 
@@ -166,6 +168,9 @@ A data connector without enforcement is a lint warning. It's drawn as a bright m
 - **Path:** each connector on the path gets a soft tour-blue glow under the normal stroke (its enforcement colour is kept). A numbered tour-blue badge (r = 11, white numeral) sits on each connector. It is scaled to stay readable: static pages use ×1 up to 1200×1000 and grow with page size to at most ×2; the viewer uses 1/zoom, capped at ×3, so badges keep their on-screen size when zoomed out. Each badge sits clear of cards, labels and earlier badges. In the viewer, the glow draws on in order (260ms per connector) and badges pop in; both are skipped with `prefers-reduced-motion`.
 - **Selection ring:** 2px tour blue around the selected card.
 - **Tour blue `#2563eb`** is used only for tour, path and selection. Callout discs stay ink, so order and note numbers never share a look.
+
+- **Requirements step:** the first step of every tour of a model with requirements. Its caption carries only the intro; the requirements card is drawn under it, and nothing on the diagram is lit or dimmed.
+- **Meets:** under an authored step's narration, the requirements it names, as "Meets: R1 … · R2 …" (amber rule in the viewer's step card).
 
 ## 8. Legend (Key)
 

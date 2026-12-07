@@ -8,7 +8,7 @@ import type { Model, Note, Part, Tie } from './types.js';
  *
  *   structure     what the design is: kinds, parents, patterns, change states, data shape,
  *                 enforcement, relationships and their ends, contract clauses, absences,
- *                 which scenarios there are
+ *                 which scenarios there are, requirements and what meets them
  *   text          titles, labels and descriptions
  *   code          code references
  *   presentation  views, tours, per-view restrictions, icons and colours
@@ -20,7 +20,7 @@ import type { Model, Note, Part, Tie } from './types.js';
 export type Aspect = 'structure' | 'text' | 'code' | 'presentation' | 'provenance';
 export const ASPECT_NAMES: Aspect[] = ['structure', 'text', 'code', 'presentation', 'provenance'];
 
-export type ItemKind = 'model' | 'element' | 'relationship' | 'contract' | 'note' | 'absence' | 'pattern' | 'scenario' | 'sequence' | 'view' | 'tour';
+export type ItemKind = 'model' | 'element' | 'relationship' | 'contract' | 'note' | 'absence' | 'pattern' | 'scenario' | 'requirement' | 'sequence' | 'view' | 'tour';
 export type DeltaKind = 'added' | 'removed' | 'changed';
 
 export interface FieldDifference {
@@ -121,6 +121,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		implementedBy: S,
 		mappingLabel: T,
 		code: C,
+		satisfies: S,
 		views: P,
 		revision: P
 	},
@@ -141,6 +142,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		delta: S,
 		fromField: S,
 		toField: S,
+		satisfies: S,
 		views: P,
 		revision: P
 	},
@@ -158,6 +160,8 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		code: C
 	},
 	scenario: { title: T },
+	// the requirement is its statement: rewording it can change what the design must do (DECISIONS 87)
+	requirement: { title: S, kind: S, origin: S, source: T, details: T },
 	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, steps: S },
 	view: {},
 	tour: {}
@@ -169,6 +173,8 @@ const UNORDERED = new Set([
 	'element.libraries',
 	'element.implementedBy',
 	'element.code',
+	'element.satisfies',
+	'relationship.satisfies',
 	'element.views',
 	'part.code',
 	'pattern.code',
@@ -357,6 +363,7 @@ export function diffModels(before: Model, after: Model): ModelDiff {
 	collection('relationship', before.relationships, after.relationships, ids);
 	collection('contract', before.contracts, after.contracts, ids);
 	collection('pattern', before.proposedPatterns, after.proposedPatterns, ids);
+	collection('requirement', before.requirements, after.requirements, ids);
 	collection('scenario', before.scenarios, after.scenarios, ids);
 	collection('sequence', before.sequences, after.sequences, ids);
 	collection('absence', before.absences, after.absences, ids);

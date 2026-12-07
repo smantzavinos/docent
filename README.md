@@ -15,6 +15,7 @@ See [`docs/VISUAL_SPEC.md`](docs/VISUAL_SPEC.md) for the notation, [`docs/AUTHOR
 
 ## What it is for
 - **Plan review & design communication.** An agent or engineer writes a model of a proposed change. docent validates it against the project's catalog and notation and renders interactive views, animated flows, guided tours, and static SVGs/HTML. A human understands and approves the change from it.
+- **Requirements first.** A model lists the requirements the design was built on: what it was asked to do, the decisions it was handed, and what its author inferred. Every view, the viewer and every tour show them before the design, because a design built on a wrong requirement is wrong however well it is drawn.
 - **Pattern visibility.** Every element names the project pattern it follows, so review can focus on deviations and new patterns.
 - **Throwaway by design.** A model belongs to one change. It isn't a maintained inventory of the whole system.
 
@@ -68,6 +69,8 @@ pnpm check && pnpm test
 ### Viewer
 
 `/viewer` opens a model (and optionally its profile) from a file picker or drag-and-drop, or one of the bundled examples. Ctrl/Cmd + wheel zooms around the cursor; a plain wheel pans. Drag to pan freely at any zoom, including beyond the diagram edges; dragging continues outside the canvas until release. **Fit** centres the whole diagram with a margin. Click a card or connector for its details, pattern (with catalog reference), libraries, fields, contract, enforcement and notes. Hover shows its neighbourhood. Click key rows to highlight a pattern, connector style or change state; **Only changes** hides reused context. **Export SVG** writes the same page as the CLI, and **Export HTML** downloads a self-contained interactive HTML file with the model, profile and viewer embedded (works offline over `file://`). Deep links: `?example=versioned-wiring&view=engineering&select=rewire&highlight=pattern:api/tenant-query&only=changes`.
+
+**Requirements.** A model's `requirements` sit at the top of the left column, above the review focus, grouped by kind, with derived ones tagged **DERIVED · CONFIRM**. Clicking one that elements or connectors `satisfy` lights them (deep link `?highlight=requirement:R1`), and the details panel lists the requirements an item meets. Every tour starts with a generated **Requirements** step (`#tour=review&step=requirements`), and each later step lists the requirements it meets.
 
 **Tours.** When the model has `tours`, a **▶ Tour** button appears. The step card replaces the notes column (step n / N, narration, the step's notes, Prev/Next, the step list), ←/→ step and Esc exits. The camera glides to the step and path connectors are numbered in order. Click around freely: the card offers **Back to this step**. Deep link: `?example=versioned-wiring#tour=review&step=write-path`. The same tour exports as static pages with `docent tour` (see `examples/*/tour/`).
 

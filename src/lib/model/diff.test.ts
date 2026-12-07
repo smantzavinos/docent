@@ -13,6 +13,7 @@ const base: Model = {
 	id: 'tiny',
 	title: 'Tiny',
 	provenance: { baseline: 'abc' },
+	requirements: [{ id: 'R0', title: 'Anything else', kind: 'out-of-scope' }],
 	views: [
 		{ id: 'eng', kind: 'engineering', title: 'Tiny' },
 		{
@@ -630,7 +631,7 @@ describe('aspect table', () => {
 	type Schema = { properties?: Record<string, Schema>; items?: Schema };
 	const top = modelSchema.properties as unknown as Record<string, Schema>;
 	const element = top.elements.items!.properties!;
-	const collections = ['views', 'elements', 'relationships', 'contracts', 'notes', 'absences', 'proposedPatterns', 'tours', 'sequences', 'scenarios'];
+	const collections = ['views', 'elements', 'relationships', 'contracts', 'notes', 'absences', 'proposedPatterns', 'tours', 'sequences', 'scenarios', 'requirements'];
 	const tables: [keyof typeof ASPECTS, string[]][] = [
 		['model', Object.keys(top).filter((k) => !collections.includes(k))],
 		['element', Object.keys(element)],
@@ -644,6 +645,7 @@ describe('aspect table', () => {
 		['absence', Object.keys(top.absences.items!.properties!)],
 		['pattern', Object.keys(top.proposedPatterns.items!.properties!)],
 		['scenario', Object.keys(top.scenarios.items!.properties!)],
+		['requirement', Object.keys(top.requirements.items!.properties!)],
 		['sequence', Object.keys(top.sequences.items!.properties!)]
 	];
 	for (const [table, props] of tables)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { check } from '../api.js';
 import { validateModelSchema, validateProfile, validateProfileSchema, type Diagnostic } from '../model/validate.js';
@@ -12,6 +12,7 @@ import { renderView } from '../render/page.js';
 import { renderSequence } from '../render/sequence.js';
 import { exportTour } from '../render/tour-export.js';
 import { tourCoverage } from '../model/tours.js';
+import { isDerived, reviewTours, unaddressedRequirements } from '../model/requirements.js';
 import type { ViewerInitialData } from '../viewer/standalone.js';
 import { packageRoot, serveViewer } from './serve.js';
 import { renderStandaloneHtml } from './standalone.js';
@@ -498,12 +499,23 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 		uncovered += cov.uncovered.length;
 		console.error(`coverage (tour "${tour.id}"): ${cov.items.length - cov.uncovered.length}/${cov.items.length} review items pointed at${cov.uncovered.length ? ` — uncovered: ${cov.uncovered.map((u) => u.id).join(', ')}` : ''}`);
 	}
+	const reqs = model.requirements ?? [];
+	if (reqs.length) {
+		const derived = reqs.filter(isDerived).length;
+		const unmet = unaddressedRequirements(model);
+		console.error(
+			`requirements: ${reqs.length} (${derived} derived), shown first in each tour${unmet.length ? ` — met by no step: ${unmet.map((r) => r.id).join(', ')}` : ''}`
+		);
+		if ((result.profile.rules?.requirementCoverage ?? 'warning') !== 'off') uncovered += unmet.length;
+	}
+	const reviewed = new Map(reviewTours(model).map((t) => [t.id, t]));
 	const outFlag = flags.get('out');
 	const root = typeof outFlag === 'string' ? resolve(outFlag) : resolve(dirname(file), 'tour');
 	for (const tour of tours) {
 		const dir = tours.length > 1 ? resolve(root, tour.id) : root;
 		mkdirSync(dir, { recursive: true });
-		const ex = await exportTour(model, result.profile, tour);
+		for (const f of readdirSync(dir)) if (/^\d{2}-.*\.(svg|png)$/.test(f)) rmSync(resolve(dir, f));
+		const ex = await exportTour(model, result.profile, reviewed.get(tour.id) ?? tour);
 		for (const s of ex.steps) {
 			const out = resolve(dir, s.file);
 			writeFileSync(out, s.svg);
@@ -573,7 +585,7 @@ function exportHtml(
 		}
 	}
 	if (step && tour) {
-		const t = model.tours?.find((x) => x.id === tour);
+		const t = reviewTours(model).find((x) => x.id === tour);
 		if (!t?.steps.some((s) => s.id === step)) {
 			console.error(`${file}: unknown step "${step}" in tour "${tour}"`);
 			return 1;

@@ -1,5 +1,6 @@
 import type { LayoutEngine, LayoutResult, Rect } from '../layout/types.js';
-import type { Model, Note, Profile } from '../model/types.js';
+import type { Model, Note, Profile, Requirement } from '../model/types.js';
+import { detailLines, groupRequirements, isDerived, satisfiedBy } from '../model/requirements.js';
 import { FONT_FAMILY, measure, wrap } from '../text/measure.js';
 import { buildDiagram, diagramBodySvg, type Diagram } from './diagram.js';
 import { renderLegendSvg } from './legend.js';
@@ -37,6 +38,8 @@ export interface TourRender {
 	index: number;
 	total: number;
 	filter: FilterState;
+	/** The generated requirements step: draw the requirements card under the caption. */
+	requirements?: Requirement[];
 }
 
 export interface RenderResult {
@@ -88,14 +91,28 @@ export async function renderView(model: Model, profile: Profile, options: Render
 	y += 4;
 	out.push(viewBadge(M, y, scene, contentW));
 	y += 24;
+	const cardW = Math.min(contentW, 1100);
 	if (options.tour) {
-		const f = stepCaption(options.tour, Math.min(contentW, 1100));
+		const f = stepCaption(options.tour, cardW);
 		out.push(g(f.svg, { transform: translate(M, y) }));
 		y += f.height;
-	} else if (scene.view.focus?.length) {
-		const f = focusCard(scene.view.focus, Math.min(contentW, 1100));
-		out.push(g(f.svg, { transform: translate(M, y) }));
-		y += f.height;
+		if (options.tour.requirements?.length) {
+			const r = requirementsCard(options.tour.requirements, cardW);
+			out.push(g(r.svg, { transform: translate(M, y + 12) }));
+			y += r.height + 12;
+		}
+	} else {
+		// the requirements come first: the design is reviewed against them (DECISIONS 85)
+		if (model.requirements?.length) {
+			const r = requirementsCard(model.requirements, cardW);
+			out.push(g(r.svg, { transform: translate(M, y) }));
+			y += r.height + (scene.view.focus?.length ? 12 : 0);
+		}
+		if (scene.view.focus?.length) {
+			const f = focusCard(scene.view.focus, cardW);
+			out.push(g(f.svg, { transform: translate(M, y) }));
+			y += f.height;
+		}
 	}
 	y += 24;
 	const diagramY = y;
@@ -166,6 +183,28 @@ export function renderAppendix(d: Diagram): string {
 	const { scene } = d;
 	const lines: string[] = [`# ${scene.view.title} — appendix`, ''];
 	if (scene.model.title) lines.push(`Model: ${scene.model.title} · view \`${scene.view.id}\``, '');
+	const reqs = scene.model.requirements ?? [];
+	if (reqs.length) {
+		const by = satisfiedBy(scene.model);
+		const title = (id: string) => scene.elementsById.get(id)?.title ?? id;
+		const name = (id: string) => {
+			if (scene.elementsById.has(id)) return title(id);
+			const r = scene.model.relationships?.find((x) => x.id === id);
+			return r ? (r.label ?? `${title(r.from)} → ${title(r.to)}`) : id;
+		};
+		lines.push('## Requirements', '');
+		for (const grp of groupRequirements(reqs)) {
+			lines.push(`### ${grp.label}`, '');
+			for (const r of grp.items) {
+				lines.push(`- **${r.id}** ${r.title}${isDerived(r) ? ' — *derived: confirm*' : ''}`);
+				if (r.source) lines.push(`  - Source: ${r.source}`);
+				for (const t of detailLines(r)) lines.push(`  - ${t}`);
+				const sat = by.get(r.id);
+				if (sat?.length) lines.push(`  - Met by: ${sat.map(name).join(', ')}`);
+			}
+			lines.push('');
+		}
+	}
 	if (d.notes.length) {
 		lines.push('## Notes', '');
 		for (const { num, note } of d.notes) {
@@ -246,6 +285,61 @@ function stepCaption(t: TourRender, width: number): { svg: string; height: numbe
 	const height = y + 4;
 	return {
 		svg: rect(0, 0, width, height, { fill: '#eff6ff', stroke: '#bfdbfe', 'stroke-width': 1 }) + rect(0, 0, 4, height, { fill: TOUR }) + out.join(''),
+		height
+	};
+}
+
+const REQ_ACCENT = '#b45309';
+
+/** The requirements, grouped by kind; derived ones carry a DERIVED · CONFIRM tag. */
+export function requirementsCard(reqs: Requirement[], width: number): { svg: string; height: number } {
+	const out: string[] = [];
+	const idW = Math.max(28, ...reqs.map((r) => measure(r.id, 12.5, 'b'))) + 12;
+	const tag = 'DERIVED · CONFIRM';
+	const tagW = measure(tag, 9, 'b', 0.08) + 12;
+	const x0 = 16;
+	const textX = x0 + idW;
+	let y = 26;
+	for (const grp of groupRequirements(reqs)) {
+		y += 8;
+		out.push(text(x0, y, grp.label.toUpperCase(), { size: 9, weight: 700, fill: C.muted, letterSpacing: 0.1 }));
+		y += 18;
+		for (const r of grp.items) {
+			const derived = isDerived(r);
+			const fullInner = width - textX - 16;
+			const firstInner = derived ? fullInner - tagW - 10 : fullInner;
+			out.push(text(x0, y, r.id, { size: 12.5, weight: 700, fill: C.ink }));
+			if (derived) {
+				const tx = width - 16 - tagW;
+				out.push(rect(tx, y - 11, tagW, 15, { rx: 2, fill: '#fffbeb', stroke: REQ_ACCENT, 'stroke-width': 1 }));
+				out.push(text(tx + 6, y - 0.5, tag, { size: 9, weight: 700, fill: REQ_ACCENT, letterSpacing: 0.08 }));
+			}
+			let titleLines: string[];
+			if (!derived || measure(r.title, 12.5, 'r') <= firstInner) {
+				titleLines = wrap(r.title, fullInner, 12.5, 'r', 3);
+			} else {
+				const first = wrap(r.title, firstInner, 12.5, 'r');
+				const rest = first.slice(1).join(' ');
+				titleLines = [first[0], ...(rest ? wrap(rest, fullInner, 12.5, 'r', 2) : [])];
+			}
+			for (const l of titleLines) {
+				out.push(text(textX, y, l, { size: 12.5, fill: C.ink }));
+				y += 18;
+			}
+			if (r.source?.trim()) {
+				for (const l of wrap(`Source: ${r.source.trim()}`, fullInner, 11, 'r', 1)) out.push(text(textX, y - 2, l, { size: 11, fill: C.muted }));
+				y += 15;
+			}
+			y += 4;
+		}
+	}
+	const height = y + 2;
+	return {
+		svg:
+			rect(0, 0, width, height, { fill: '#fffdf7', stroke: '#fcd34d', 'stroke-width': 1 }) +
+			rect(0, 0, 4, height, { fill: REQ_ACCENT }) +
+			text(x0, 17, 'REQUIREMENTS', { size: 9.5, weight: 700, fill: REQ_ACCENT, letterSpacing: 0.12 }) +
+			out.join(''),
 		height
 	};
 }

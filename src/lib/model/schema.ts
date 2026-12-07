@@ -206,6 +206,7 @@ export const modelSchema = {
 					implementedBy: { type: 'array', items: id },
 					mappingLabel: text,
 					code: { type: 'array', items: text },
+					satisfies: { type: 'array', items: id },
 					views: { type: 'array', items: id },
 					revision: { enum: ['removed'] }
 				}
@@ -231,6 +232,7 @@ export const modelSchema = {
 					delta: { enum: ['added', 'removed'] },
 					fromField: text,
 					toField: text,
+					satisfies: { type: 'array', items: id },
 					views: { type: 'array', items: id },
 					revision: { enum: ['removed'] }
 				}
@@ -326,7 +328,8 @@ export const modelSchema = {
 								notes: { type: 'array', items: id },
 								dimOthers: { type: 'boolean' },
 								onlyChanges: { type: 'boolean' },
-								scenarios: { type: 'array', items: id }
+								scenarios: { type: 'array', items: id },
+								requirements: { type: 'array', items: id }
 							}
 						}
 					}
@@ -370,6 +373,22 @@ export const modelSchema = {
 				required: ['id', 'title'],
 				additionalProperties: false,
 				properties: { id, title: text }
+			}
+		},
+		requirements: {
+			type: 'array',
+			items: {
+				type: 'object',
+				required: ['id', 'title'],
+				additionalProperties: false,
+				properties: {
+					id,
+					title: text,
+					kind: { enum: ['requirement', 'constraint', 'out-of-scope', 'assumption'] },
+					origin: { enum: ['stated', 'derived'] },
+					source: text,
+					details: textOrLines
+				}
 			}
 		}
 	}
@@ -492,9 +511,11 @@ export const profileSchema = {
 				tourCoverage: severity,
 				missingPattern: severity,
 				unlinkedSequenceMessage: severity,
+				requirementCoverage: severity,
 				titleMaxChars: { type: 'integer' },
 				subtitleMaxChars: { type: 'integer' },
-				labelMaxChars: { type: 'integer' }
+				labelMaxChars: { type: 'integer' },
+				requirementMaxChars: { type: 'integer' }
 			}
 		},
 		divergenceColour: colour

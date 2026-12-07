@@ -9,6 +9,36 @@
 		"baseline": "example",
 		"note": "Invented example mirroring a real versioned-entity wiring change."
 	},
+	"requirements": [
+		{
+			"id": "R1",
+			"title": "A service version pins the exact contract version it provides or requires",
+			"source": "Integration team"
+		},
+		{
+			"id": "R2",
+			"title": "The contract page shows which service versions are wired to each contract version",
+			"source": "Integration team"
+		},
+		{
+			"id": "R3",
+			"kind": "constraint",
+			"title": "Released versions are frozen: only draft versions can change their pins",
+			"source": "Release process"
+		},
+		{
+			"id": "R4",
+			"kind": "constraint",
+			"origin": "derived",
+			"title": "Every pin write goes through one guarded mutation",
+			"details": "Inferred from R3: one write path is the only place the freeze can be enforced."
+		},
+		{
+			"id": "R5",
+			"kind": "out-of-scope",
+			"title": "Migrating the admin CLI off its direct pin writes"
+		}
+	],
 	"views": [
 		{
 			"id": "product",
@@ -142,6 +172,7 @@
 		},
 		{
 			"id": "tabWiring",
+			"satisfies": ["R2"],
 			"kind": "page",
 			"parent": "page",
 			"title": "Wiring",
@@ -210,6 +241,7 @@
 		},
 		{
 			"id": "wiringRead",
+			"satisfies": ["R2"],
 			"kind": "component",
 			"parent": "api",
 			"title": "wiring.forVersion",
@@ -228,6 +260,7 @@
 		},
 		{
 			"id": "guard",
+			"satisfies": ["R3", "R4"],
 			"kind": "component",
 			"parent": "api",
 			"title": "Wiring guard",
@@ -285,6 +318,7 @@
 		},
 		{
 			"id": "pins",
+			"satisfies": ["R1"],
 			"kind": "data",
 			"parent": "db",
 			"title": "serviceContractPins",
@@ -467,6 +501,7 @@
 		},
 		{
 			"id": "guardWrites",
+			"satisfies": ["R4"],
 			"from": "guard",
 			"to": "pins",
 			"kind": "writes",
@@ -723,6 +758,7 @@
 				{
 					"id": "product-change",
 					"title": "What changes for the user",
+					"requirements": ["R2"],
 					"view": "product",
 					"highlight": {
 						"change": [
@@ -740,6 +776,7 @@
 				{
 					"id": "pin-moves",
 					"title": "The pin moves",
+					"requirements": ["R1"],
 					"view": "product",
 					"path": [
 						"b2provides11",
@@ -753,6 +790,7 @@
 				{
 					"id": "frozen",
 					"title": "Released versions stay frozen",
+					"requirements": ["R3"],
 					"view": "product",
 					"focus": [
 						"b2provides10",
@@ -764,6 +802,7 @@
 				{
 					"id": "eng-change",
 					"title": "Engineering: what changes",
+					"requirements": ["R1"],
 					"view": "engineering",
 					"highlight": {
 						"change": [
@@ -777,6 +816,7 @@
 				{
 					"id": "write-path",
 					"title": "Write path",
+					"requirements": ["R3", "R4"],
 					"view": "engineering",
 					"path": [
 						"routeFrame",
@@ -791,6 +831,7 @@
 				{
 					"id": "read-path",
 					"title": "Read path",
+					"requirements": ["R2"],
 					"view": "engineering",
 					"path": [
 						"routeRead",

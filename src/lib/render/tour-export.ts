@@ -22,7 +22,16 @@ export async function exportTour(model: Model, profile: Profile, tour: Tour): Pr
 		const res = await renderView(model, profile, {
 			view: step.view,
 			idPrefix: `t${i + 1}-`,
-			tour: { tourTitle: tour.title, stepTitle: step.title, body: narrationText(stepNarration(model, step)), index: i + 1, total, filter: stepFilter(model, profile, step) }
+			tour: {
+				tourTitle: tour.title,
+				stepTitle: step.title,
+				// the generated step draws the list as a card; its caption carries only the intro
+				body: narrationText(step.generated === 'requirements' ? step.body : stepNarration(model, step)),
+				index: i + 1,
+				total,
+				filter: stepFilter(model, profile, step),
+				requirements: step.generated === 'requirements' ? model.requirements : undefined
+			}
 		});
 		const file = `${String(i + 1).padStart(2, '0')}-${step.id.replace(/[^A-Za-z0-9_-]+/g, '-')}.svg`;
 		steps.push({ file, id: step.id, title: step.title, svg: res.svg, width: res.width, height: res.height });
@@ -42,7 +51,7 @@ export async function exportTour(model: Model, profile: Profile, tour: Tour): Pr
 	const slides = tour.steps
 		.map(
 			(s, i) =>
-				`<section data-step="${esc(s.id)}"><header><span class="n">${i + 1} / ${total}</span><h2>${esc(s.title)}</h2>${narrationHtml(stepNarration(model, s))}</header>` +
+				`<section data-step="${esc(s.id)}"><header><span class="n">${i + 1} / ${total}</span><h2>${esc(s.title)}</h2>${narrationHtml(s.generated === 'requirements' ? s.body : stepNarration(model, s))}</header>` +
 				`<img src="${esc(steps[i].file)}" alt="${esc(s.title)}" width="${steps[i].width}" height="${steps[i].height}"></section>`
 		)
 		.join('\n');

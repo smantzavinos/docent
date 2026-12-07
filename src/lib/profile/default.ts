@@ -126,9 +126,11 @@ export const defaultProfile: Profile = {
 		removedWithLiveEdges: 'warning',
 		missingPattern: 'warning',
 		unlinkedSequenceMessage: 'warning',
+		requirementCoverage: 'warning',
 		titleMaxChars: 40,
 		subtitleMaxChars: 64,
-		labelMaxChars: 40
+		labelMaxChars: 40,
+		requirementMaxChars: 120
 	},
 	divergenceColour: '#be123c'
 };

@@ -13,7 +13,7 @@ docent render plan.docent.json --all        # one SVG per view
 docent code plan.docent.json                # does every code reference resolve?
 ```
 
-Write the model, run `validate --strict` until it prints `0 error(s), 0 warning(s)`, then look at the tour yourself before handing it to a reviewer. `validate` checks that the model is well formed. It cannot tell whether the design is right or whether something was left out.
+Start with the requirements: write down what the design was asked to do before designing it (see Requirements). Then write the model, run `validate --strict` until it prints `0 error(s), 0 warning(s)`, and look at the tour yourself before handing it to a reviewer. `validate` checks that the model is well formed. It cannot tell whether the design is right or whether something was left out.
 
 ## What goes in a model
 
@@ -23,6 +23,7 @@ A model describes **one planned change** and the unchanged context it touches. I
 |---|---|
 | `schemaVersion` | `1` |
 | `title`, `id`, `summary` | What the change is |
+| `requirements` | What the design was asked to do and the decisions it was given. Reviewed first: a wrong requirement makes the design built on it wrong |
 | `profile` | Relative path to the project profile. Omit to use the built-in default |
 | `views` | The pictures: usually `engineering`, plus `product` when users see a difference |
 | `elements` | Containers, components, data, libraries, product concepts |
@@ -34,6 +35,29 @@ A model describes **one planned change** and the unchanged context it touches. I
 | `sequences` | Ordered data-flow sequences across containers/components, rendered as sequence diagrams and animated onto C4 views |
 | `tours` | The guided review; one tour with id `review` is expected |
 | `scenarios` | What the change must make possible, as `{ "id", "title" }`. Each must be walked by a tour step |
+
+## Requirements
+
+Requirements are the basis of the design, so a reviewer checks them before the design. docent shows them first everywhere: above the review focus on every static view, at the top of the viewer's side column, and as step 1 of every tour, a step docent adds itself (id `requirements`; a tour step of yours cannot use that id).
+
+```json
+"requirements": [
+  { "id": "R1", "title": "At least 10 users work at the same time", "source": "Product owner" },
+  { "id": "R2", "kind": "constraint", "title": "One shared broker, not one per worker", "source": "Product owner" },
+  { "id": "R3", "kind": "constraint", "origin": "derived", "title": "Live algorithms bypass the broker",
+    "details": "Inferred from R2: a shared broker would add latency to tracking data." },
+  { "id": "R4", "kind": "out-of-scope", "title": "Windows and the robot" },
+  { "id": "R5", "kind": "assumption", "title": "Case ids are random and hard to guess" }
+]
+```
+
+- **`title`** is the requirement itself, as one statement of at most 120 characters (`rules.requirementMaxChars`). Longer explanation goes in `details`.
+- **`kind`**: `requirement` (the default; what the design must achieve), `constraint` (a decision handed to the design: it must be built this way), `out-of-scope` (deliberately not addressed) or `assumption` (taken as true without checking).
+- **`origin`**: `stated` (the default; whoever asked for the change said it) or `derived` (you inferred it). Derived ones are drawn with a **DERIVED · CONFIRM** tag, because nobody asked for them: say which stated requirement each comes from in `details`.
+- **`source`** says who stated it or where it comes from: a person, a ticket, a document.
+- **Write down every requirement you were given**, in the asker's terms, and keep design decisions you made yourself out of the list unless they are derived requirements the design rests on. A requirement belongs here if the design would be different without it.
+- **A tour step names the requirements it shows being met** in its own `requirements`; they are listed under its narration as "Meets". Each requirement and constraint must be named by some step (`requirement-coverage`); out-of-scope items and assumptions need not be. A model with a tour and no requirements is reported (`missing-requirements`). Both take the severity of `rules.requirementCoverage`.
+- **An element or connector can say which requirements it exists to meet** with `"satisfies": ["R1"]`. In the viewer, clicking the requirement lights them, and the details panel lists what an item meets.
 
 ## Elements
 
@@ -190,6 +214,7 @@ A tour is an ordered list of steps. Each step is a view plus what is lit, with a
 | `notes` | Note ids to show |
 | `highlight` | Lights by `change`, `patterns`, `enforcement`, `proposed` or `bespoke`. For overview steps |
 | `scenarios` | Ids of the scenarios this step walks. They are shown under the narration |
+| `requirements` | Ids of the requirements this step shows being met. They are shown under the narration |
 
 **Coverage.** Every new, modified or removed element, every element with a proposed pattern, every new or modified bespoke element, every risk note and every divergence must be pointed at by some step. Only these count:
 - `focus` or `select` covers that element, or that connector and its two ends. A frame's children are not covered;
@@ -202,7 +227,7 @@ A tour is an ordered list of steps. Each step is a view plus what is lit, with a
 
 **Paths must be contiguous.** Each connector starts where the last one ended. Write an intended gap as `{ "jump": true, "text": "later" }`.
 
-A good order: what changes for the user, the main flows as paths, the patterns in use, proposed patterns, what is removed, then the risks.
+A good order: what changes for the user, the main flows as paths, the patterns in use, proposed patterns, what is removed, then the risks. The requirements need no step of yours: docent puts them first.
 
 ## Comparing two versions
 
@@ -218,7 +243,7 @@ Items are matched by **id**, so ids must not change between versions. An item is
 
 | Aspect | Holds |
 |---|---|
-| `structure` | What the design is: kind, parent, change state, patterns and fit, becoming or ceasing to be bespoke, which scenarios there are, libraries, lifecycle, fields, indexes, ties and their enforcement, parts, relationship ends, kind, enforcement and contract, contract clauses, absences, proposed patterns, and risk and question notes with what they are on |
+| `structure` | What the design is: kind, parent, change state, patterns and fit, becoming or ceasing to be bespoke, which scenarios there are, requirements (their wording, kind and origin) and what `satisfies` them, libraries, lifecycle, fields, indexes, ties and their enforcement, parts, relationship ends, kind, enforcement and contract, contract clauses, absences, proposed patterns, and risk and question notes with what they are on |
 | `text` | Titles, subtitles, labels, details, the reason an item is bespoke, a scenario's title, and the wording of notes. A plain remark is text as a whole |
 | `code` | Code references, on elements, parts and proposed patterns |
 | `presentation` | Views, tours, per-view restrictions, icons and colours |
@@ -227,7 +252,7 @@ Items are matched by **id**, so ids must not change between versions. An item is
 - **Members are matched by name too.** A field or an index by its `id`; a tie by its `id`, or else by its pair of fields; a part by its `id`, or else by its title. Without an id, a retitled part reads as one part removed and another added.
 - **A note without an id** is matched by what it is on, its kind and its rank among those. Give a note an id to keep it stable.
 - **Order doesn't matter,** except the fields of an index.
-- **The review model** from `--out` is the later version with its tours replaced by one generated tour: an overview, then one step per item that differs. An element or relationship that is gone is put back and drawn where it was, marked `DROPPED`: red dashed border, title struck through. The tool marks it with `revision: "removed"`; do not write that yourself. Anything else that is gone (a contract, a note, a field, a part) is described in words, with the place it was spotlit. It honours `--only`. It is for viewing; its tour does not try to pass tour coverage, and it leaves the scenarios out.
+- **The review model** from `--out` is the later version with its tours replaced by one generated tour: the requirements, an overview, then one step per item that differs, with differing requirements first. An element or relationship that is gone is put back and drawn where it was, marked `DROPPED`: red dashed border, title struck through. The tool marks it with `revision: "removed"`; do not write that yourself. Anything else that is gone (a contract, a note, a field, a part) is described in words, with the place it was spotlit. It honours `--only`. It is for viewing; its tour does not try to pass tour coverage, and it leaves the scenarios out.
 
 ## The profile
 
@@ -242,6 +267,7 @@ docent code profile.docent.json      # do the patterns' reference implementation
 - **An element kind states its `category`:** `container` (holds others), `code`, `data` or `product` (a product concept). Leave it out for a kind that is none of these, such as a person or an external system.
 - **A pattern can name its reference implementation** in `code`, as code references.
 - **`rules.missingPattern`** sets how a new or modified code or data element with neither a pattern nor `bespoke` is reported: `warning` (default), `error` or `off`.
+- **`rules.requirementCoverage`** sets how `missing-requirements` and `requirement-coverage` are reported: `warning` (default), `error` or `off`.
 - **`rules.unlinkedSequenceMessage`** sets how a cross-element, non-return sequence message without a `relationship` link is reported: `warning` (default), `error` or `off`.
 
 ## Example
@@ -253,6 +279,11 @@ A complete model on the default profile. It validates with no warnings.
   "schemaVersion": 1,
   "id": "order-notes",
   "title": "Order notes",
+  "requirements": [
+    { "id": "R1", "title": "Staff can read and add notes on an order", "source": "Support lead" },
+    { "id": "R2", "kind": "constraint", "title": "Only staff of the order's tenant can see its notes", "source": "Security policy" },
+    { "id": "R3", "kind": "out-of-scope", "title": "Deleting a note" }
+  ],
   "views": [
     {
       "id": "engineering",
@@ -266,9 +297,9 @@ A complete model on the default profile. It validates with no warnings.
     { "id": "api", "kind": "container", "title": "Backend", "change": "modified" },
     { "id": "db", "kind": "store", "title": "Database", "change": "modified" },
     { "id": "orderPage", "kind": "component", "parent": "web", "title": "Order page", "subtitle": "Lists notes and adds one", "pattern": "web/page", "change": "modified" },
-    { "id": "listNotes", "kind": "component", "parent": "api", "title": "notes.list", "subtitle": "Newest first, at most 50", "pattern": "api/read-query", "change": "new" },
-    { "id": "addNote", "kind": "component", "parent": "api", "title": "notes.add", "pattern": "api/mutation", "change": "new" },
-    { "id": "guard", "kind": "component", "parent": "api", "title": "Order access guard", "pattern": "api/guard", "change": "reused" },
+    { "id": "listNotes", "kind": "component", "parent": "api", "title": "notes.list", "subtitle": "Newest first, at most 50", "pattern": "api/read-query", "change": "new", "satisfies": ["R1"] },
+    { "id": "addNote", "kind": "component", "parent": "api", "title": "notes.add", "pattern": "api/mutation", "change": "new", "satisfies": ["R1"] },
+    { "id": "guard", "kind": "component", "parent": "api", "title": "Order access guard", "pattern": "api/guard", "change": "reused", "satisfies": ["R2"] },
     {
       "id": "notes", "kind": "data", "parent": "db", "title": "orderNotes", "pattern": "data/table", "change": "new",
       "fields": [
@@ -307,7 +338,7 @@ A complete model on the default profile. It validates with no warnings.
       "steps": [
         {
           "id": "read", "view": "engineering", "title": "Reading notes",
-          "path": ["pageList", "listReads", "noteOrder"], "scenarios": ["S1"],
+          "path": ["pageList", "listReads", "noteOrder"], "scenarios": ["S1"], "requirements": ["R1"],
           "body": "The order page subscribes to `notes.list`, which reads the new table. Each note references its order."
         },
         {
@@ -317,7 +348,7 @@ A complete model on the default profile. It validates with no warnings.
         },
         {
           "id": "access", "view": "engineering", "title": "Access",
-          "focus": ["listGuard", "addGuard"],
+          "focus": ["listGuard", "addGuard"], "requirements": ["R2"],
           "body": "Both functions check the **existing** order access guard before touching data."
         },
         {
@@ -337,6 +368,8 @@ A complete model on the default profile. It validates with no warnings.
 - **An element with no `change`**. It is drawn as reused and lint warns.
 - **A tour that lights changes only with `highlight`**. Coverage then lists them as uncovered.
 - **A scenario no step names.** Add its id to the `scenarios` of the step that shows it.
+- **No requirements, or design decisions listed as requirements.** List what you were asked for; mark what you inferred `"origin": "derived"`.
+- **A requirement no step meets.** Add its id to the `requirements` of the step that shows how the design meets it.
 - **`bespoke` beside `pattern`.** An element is one or the other. For a pattern followed in part, use `patternFit`.
 - **A removed element that still has live connectors.** Mark those connectors removed too.
 - **Titles that carry the explanation.** Keep the title a name; put the explanation in `subtitle`, `details` or a note.

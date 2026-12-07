@@ -1,5 +1,6 @@
 import type { Element, Model, Profile, Scenario, Tour, TourPathEntry, TourStep, View } from './types.js';
 import { viewMembers, viewRelationships } from './view.js';
+import { REQUIREMENTS_STEP_ID, requirementsMarkdown, stepRequirements, unaddressedRequirements } from './requirements.js';
 
 /**
  * Tour validation and coverage (DECISIONS 24–25).
@@ -194,12 +195,22 @@ export function stepScenarios(model: Pick<Model, 'scenarios'>, step: Pick<TourSt
 	return (step.scenarios ?? []).map((id) => byId.get(id) ?? { id, title: '' });
 }
 
-/** A step's narration with the scenarios it walks as a last paragraph (markdown). */
-export function stepNarration(model: Pick<Model, 'scenarios'>, step: Pick<TourStep, 'body' | 'scenarios'>): string | undefined {
+/**
+ * A step's narration with the requirements it meets and the scenarios it walks as last paragraphs
+ * (markdown). The generated requirements step lists every requirement instead.
+ */
+export function stepNarration(
+	model: Pick<Model, 'scenarios' | 'requirements'>,
+	step: Pick<TourStep, 'body' | 'scenarios' | 'requirements' | 'generated'>
+): string | undefined {
+	if (step.generated === 'requirements') return requirementsMarkdown(model.requirements ?? []);
+	const lines = [step.body];
+	const met = stepRequirements(model, step);
+	if (met.length) lines.push(`Meets: ${met.map((r) => `**${r.id}**${r.title ? ` ${r.title}` : ''}`).join(' · ')}`);
 	const walked = stepScenarios(model, step);
-	if (!walked.length) return step.body;
-	const line = `Walks: ${walked.map((s) => `**${s.id}**${s.title ? ` ${s.title}` : ''}`).join(' · ')}`;
-	return step.body ? `${step.body}\n\n${line}` : line;
+	if (walked.length) lines.push(`Walks: ${walked.map((s) => `**${s.id}**${s.title ? ` ${s.title}` : ''}`).join(' · ')}`);
+	const out = lines.filter(Boolean).join('\n\n');
+	return out || undefined;
 }
 
 /** Scenarios that no step of any tour names. */
@@ -262,6 +273,7 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 	const err = (code: string, message: string, at: string) => out.push({ severity: 'error', code, message, at });
 	const warn = (code: string, message: string, at: string) => out.push({ severity: 'warning', code, message, at });
 	const scenarios = new Set((model.scenarios ?? []).map((s) => s.id));
+	const requirements = new Set((model.requirements ?? []).map((r) => r.id));
 	const elements = new Map(model.elements.map((e) => [e.id, e]));
 	const rels = new Map((model.relationships ?? []).map((r) => [r.id, r]));
 	const notes = new Set((model.notes ?? []).map((n, i) => noteKey(model, i)));
@@ -288,6 +300,10 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 			if (stepIds.has(s.id)) err('duplicate-id', `step id "${s.id}" is not unique in tour "${t.id}"`, at);
 			stepIds.add(s.id);
 			for (const id of s.scenarios ?? []) if (!scenarios.has(id)) err('unknown-ref', `scenario "${id}" is not in the model's scenarios`, at);
+			for (const id of s.requirements ?? []) if (!requirements.has(id)) err('unknown-ref', `requirement "${id}" is not in the model's requirements`, at);
+			if (new Set(s.requirements).size !== (s.requirements ?? []).length) err('duplicate-id', `the same requirement is listed twice in "requirements"`, at);
+			if (s.id === REQUIREMENTS_STEP_ID && requirements.size)
+				err('reserved-step-id', `step id "${REQUIREMENTS_STEP_ID}" is reserved: docent adds a step with that id at the start of every tour of a model with requirements`, at);
 			const vi = index.get(s.view);
 			if (!vi) {
 				err('unknown-view', `view "${s.view}" does not exist`, at);
@@ -342,5 +358,9 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 			);
 	for (const s of unwalkedScenarios(model))
 		warn('scenario-coverage', `scenario "${s.title}" (${s.id}) is walked by no tour step — name it in the "scenarios" of the steps that show it`, `scenario:${s.id}`);
+	if (tours.length && !model.requirements?.length)
+		warn('missing-requirements', `the model has a tour but no requirements — list what the design was asked to do in "requirements", so the reviewer can check them before the design`, 'requirements');
+	for (const r of unaddressedRequirements(model))
+		warn('requirement-coverage', `requirement "${r.title}" (${r.id}) is met by no tour step — name it in the "requirements" of the steps that show how the design meets it`, `requirement:${r.id}`);
 	return out;
 }

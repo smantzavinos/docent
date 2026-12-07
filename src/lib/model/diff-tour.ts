@@ -1,5 +1,5 @@
 import { describeField, noteKeys, showValue, type Difference, type ModelDiff } from './diff.js';
-import type { Absence, Contract, Element, Model, Note, PatternDef, Profile, Relationship, Scenario, Sequence, Tour, TourStep } from './types.js';
+import type { Absence, Contract, Element, Model, Note, PatternDef, Profile, Relationship, Requirement, Scenario, Sequence, Tour, TourStep } from './types.js';
 import { validateModel } from './validate.js';
 import { viewMembers, viewRelationships } from './view.js';
 
@@ -9,6 +9,8 @@ import { viewMembers, viewRelationships } from './view.js';
  * The result is the later version with its tours replaced by one generated tour: an overview,
  * then one step per item that was added, removed or changed. Each step shows the item where the
  * later version draws it. Its scenarios are left out, since the generated tour does not walk them.
+ * Its requirements stay: they are reviewed first, as in any tour, and a requirement that differs is
+ * walked before anything else, since the design rests on it (DECISIONS 87).
  *
  * An element or relationship that is gone is put back, marked `revision: "removed"`, so it is
  * drawn where it was (DECISIONS 48). Anything else that is gone (a contract, a note, a field) is
@@ -27,6 +29,7 @@ const KIND_LABEL: Record<Difference['kind'], string> = {
 	absence: 'absence',
 	pattern: 'proposed pattern',
 	scenario: 'scenario',
+	requirement: 'requirement',
 	sequence: 'sequence',
 	view: 'view',
 	tour: 'tour'
@@ -77,6 +80,7 @@ function was(d: Difference): string {
 	if (d.kind === 'absence') return `It said: ${(d.before as Absence).text}`;
 	if (d.kind === 'note') return `It said: ${(d.before as Note).text}`;
 	if (d.kind === 'scenario') return `It was: ${(d.before as Scenario).title}`;
+	if (d.kind === 'requirement') return `It was: ${(d.before as Requirement).title}`;
 	if (d.kind === 'sequence') return `It was sequence "${(d.before as Sequence).title}".`;
 	return '';
 }
@@ -104,14 +108,21 @@ function withDropped(before: Model, after: Model, profile: Profile, diff: ModelD
 
 	const patterns = new Set([...Object.keys(profile.patterns), ...(model.proposedPatterns ?? []).map((p) => p.id)]);
 	const known = (p: string | null | undefined) => p === null || p === undefined || patterns.has(p);
+	const requirements = new Set((model.requirements ?? []).map((r) => r.id));
+	const stripSatisfies = (x: { satisfies?: string[] }) => {
+		if (!x.satisfies) return;
+		x.satisfies = x.satisfies.filter((id) => requirements.has(id));
+		if (!x.satisfies.length) delete x.satisfies;
+	};
 	let previous: string | undefined;
 	for (const e of before.elements) {
 		if (goneElements.has(e.id)) {
-			// a pattern that is gone too cannot be drawn: the step says what it was
+			// a pattern or requirement that is gone too cannot be referenced: the step says what it was
 			const ghost: Element = { ...structuredClone(e), revision: 'removed' };
 			if (!known(ghost.pattern)) delete ghost.pattern;
 			if (ghost.patterns) ghost.patterns = ghost.patterns.filter(known);
 			for (const part of ghost.parts ?? []) if (!known(part.pattern)) delete part.pattern;
+			stripSatisfies(ghost);
 			const at = previous === undefined ? -1 : model.elements.findIndex((x) => x.id === previous);
 			model.elements.splice(at + 1, 0, ghost);
 		}
@@ -123,6 +134,7 @@ function withDropped(before: Model, after: Model, profile: Profile, diff: ModelD
 		if (!goneRels.has(r.id) || !elements.has(r.from) || !elements.has(r.to)) continue;
 		const ghost: Relationship = { ...structuredClone(r), revision: 'removed' };
 		if (ghost.contract && !contracts.has(ghost.contract)) delete ghost.contract;
+		stripSatisfies(ghost);
 		(model.relationships ??= []).push(ghost);
 	}
 	// a view that listed a dropped item by id lists it again
@@ -231,12 +243,29 @@ export function differenceModel(before: Model, later: Model, profile: Profile, d
 				if (note?.id && at?.view && (!note.views || note.views.includes(at.view)) && (at.focus?.length || !on)) return { ...at, notes: [note.id] };
 				return at ?? { view: first };
 			}
+			case 'requirement': {
+				// what meets it now, where the later version draws it
+				if (d.change === 'removed') return { view: first };
+				const elMeets = after.elements.filter((e) => e.satisfies?.includes(d.id)).map((e) => e.id);
+				const relMeets = (after.relationships ?? []).filter((r) => r.satisfies?.includes(d.id)).map((r) => r.id);
+				if (!elMeets.length && !relMeets.length) return { view: first };
+				const allView = shown.find((s) => elMeets.every((id) => s.members.has(id)) && relMeets.every((id) => s.rels.has(id)));
+				if (allView) return { view: allView.view, focus: [...elMeets, ...relMeets] };
+				for (const s of shown) {
+					const present = [...elMeets.filter((id) => s.members.has(id)), ...relMeets.filter((id) => s.rels.has(id))];
+					if (present.length) return { view: s.view, focus: present };
+				}
+				return { view: first };
+			}
 			default:
 				return { view: first };
 		}
 	};
 
-	const walked = diff.differences.filter((d) => d.kind !== 'model' && d.kind !== 'view' && d.kind !== 'tour');
+	// a requirement that differs comes first: the rest of the design rests on it
+	const walked = diff.differences
+		.filter((d) => d.kind !== 'model' && d.kind !== 'view' && d.kind !== 'tour')
+		.sort((a, b) => Number(b.kind === 'requirement') - Number(a.kind === 'requirement'));
 	const rest = diff.differences.filter((d) => !walked.includes(d));
 	const used = new Set<string>(['overview']);
 	const stepId = (d: Difference) => {

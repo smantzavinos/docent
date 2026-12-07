@@ -20,7 +20,8 @@ const base: Model = {
 		{ id: 'w', from: 'svc', to: 'tbl', kind: 'writes', enforcement: 'platform', change: 'new' },
 		{ id: 'r', from: 'ui', to: 'tbl', kind: 'reads', enforcement: 'nothing', change: 'reused', divergence: 'DV-1' }
 	],
-	notes: [{ id: 'risk1', on: 'w', kind: 'risk', text: 'Careful' }]
+	notes: [{ id: 'risk1', on: 'w', kind: 'risk', text: 'Careful' }],
+	requirements: [{ id: 'R0', title: 'Anything else', kind: 'out-of-scope' }],
 };
 
 function resolved(model: Model): { model: Model; profile: Profile } {

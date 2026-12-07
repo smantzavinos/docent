@@ -2,7 +2,33 @@
 
 What changes, the two read paths, the proposed patterns, then the risks.
 
-## 1. What changes
+## 1. Requirements
+
+*View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=requirements`
+
+**2 are derived**: inferred by the author, not stated by whoever asked for the change. Confirm them.
+
+**Requirements**
+
+- **R1** The stock page shows its rows even when metadata, counts or tags fail to load · source: Support tickets: blank stock page during the tag-service outage
+- **R2** No read loads every item: each read is bounded and authorised on its own · source: Platform team: read budget per call
+
+**Constraints (decisions given to the design)**
+
+- **R3** Page cursors never expose raw sort values to the browser · source: Security review
+- **R4** The bulk collector is deleted, with no fallback to it · *derived: confirm*
+
+**Out of scope**
+
+- **R5** Making placements always point at a real item (divergence DV-2)
+
+**Assumptions**
+
+- **R6** Dashboard counts may include rows of a newer version than the page shows · *derived: confirm*
+
+![Requirements](01-requirements.svg)
+
+## 2. What changes
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=what-changes`
 
@@ -10,33 +36,39 @@ Every new, modified and removed card is lit; reused context fades.
 
 The page loader, the live owner and the cards each get their **own** bounded read.
 
-![What changes](01-what-changes.svg)
+![What changes](02-what-changes.svg)
 
-## 2. Page read path
+## 3. Page read path
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=page-read`
 
 The loader awaits only the page read: `items.page` → index merge → the stock table. One global cut, native index order.
 
-![Page read path](02-page-read.svg)
+Meets: **R1** The stock page shows its rows even when metadata, counts or tags fail to load · **R2** No read loads every item: each read is bounded and authorised on its own
 
-## 3. Summary read path
+![Page read path](03-page-read.svg)
+
+## 4. Summary read path
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=summary-read`
 
 Dashboard cards subscribe to a summary that filters by scope before counting. Counts are complete, not version-pinned — see the question.
 
-![Summary read path](03-summary-read.svg)
+Meets: **R2** No read loads every item: each read is bounded and authorised on its own
 
-## 4. Each read meters itself
+![Summary read path](04-summary-read.svg)
+
+## 5. Each read meters itself
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=budgets`
 
 Metadata, page and summary each authorise against the existing admission meter. A metadata failure no longer blocks rows.
 
-![Each read meters itself](04-budgets.svg)
+Meets: **R1** The stock page shows its rows even when metadata, counts or tags fail to load · **R2** No read loads every item: each read is bounded and authorised on its own
 
-## 5. Proposed patterns — approve or redirect
+![Each read meters itself](05-budgets.svg)
+
+## 6. Proposed patterns — approve or redirect
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=proposed`
 
@@ -46,28 +78,32 @@ Four hatched patterns are new to the catalog:
 - native index merge
 - sealed continuation
 
-![Proposed patterns — approve or redirect](05-proposed.svg)
+![Proposed patterns — approve or redirect](06-proposed.svg)
 
-## 6. Sealed continuation
+## 7. Sealed continuation
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=sealing`
 
 The cursor is sealed with a deployment key. **Rollout:** every environment needs the key before deploy.
 
-![Sealed continuation](06-sealing.svg)
+Meets: **R3** Page cursors never expose raw sort values to the browser
 
-## 7. The bulk collector goes
+![Sealed continuation](07-sealing.svg)
+
+## 8. The bulk collector goes
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=removed`
 
 Deleted with no fallback; `items.page` replaces it.
 
-![The bulk collector goes](07-removed.svg)
+Meets: **R4** The bulk collector is deleted, with no fallback to it
 
-## 8. Existing divergence DV-2
+![The bulk collector goes](08-removed.svg)
+
+## 9. Existing divergence DV-2
 
 *View: Stock items — bounded pages, not a bulk collector* · viewer link: `#tour=review&step=divergence`
 
 Nothing enforces that a placement points at a real item. This change reads through it but does not fix it.
 
-![Existing divergence DV-2](08-divergence.svg)
+![Existing divergence DV-2](09-divergence.svg)

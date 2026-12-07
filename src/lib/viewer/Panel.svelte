@@ -2,7 +2,19 @@
 	import type { Diagram } from '../render/diagram.js';
 	import { changeStyle, isDropped } from '../render/node.js';
 
-	let { diagram, id, onselect }: { diagram: Diagram; id: string; onselect: (id: string | undefined) => void } = $props();
+	let {
+		diagram,
+		id,
+		onselect,
+		isReqOn,
+		ontogglereq
+	}: {
+		diagram: Diagram;
+		id: string;
+		onselect: (id: string | undefined) => void;
+		isReqOn?: (id: string) => boolean;
+		ontogglereq?: (id: string) => void;
+	} = $props();
 
 	const scene = $derived(diagram.scene);
 	const profile = $derived(scene.profile);
@@ -21,6 +33,8 @@
 		const fam = p ? profile.patternFamilies[p.family] : undefined;
 		return { id: pid, label: p?.label ?? pid, family: fam?.label, colour: p?.colour ?? fam?.colour ?? '#64748b', status: p?.status, catalog: p?.catalog, description: p?.description, code: p?.code };
 	};
+	const reqs = $derived(new Map((scene.model.requirements ?? []).map((r) => [r.id, r])));
+	const satisfies = $derived((node?.el?.satisfies ?? edge?.rel.satisfies ?? []).map((rid) => ({ id: rid, title: reqs.get(rid)?.title ?? '' })));
 	const contract = $derived(edge?.rel.contract ? scene.model.contracts?.find((c) => c.id === edge!.rel.contract) : undefined);
 </script>
 
@@ -139,6 +153,23 @@
 			<h3>Divergence</h3>
 			<p>{typeof r.divergence === 'string' ? r.divergence : `${r.divergence.id}${r.divergence.text ? ` — ${r.divergence.text}` : ''}`}</p>
 		{/if}
+	{/if}
+
+	{#if satisfies.length}
+		<h3>Meets requirements</h3>
+		<ul class="meets">
+			{#each satisfies as r (r.id)}
+				<li>
+					{#if ontogglereq}
+						<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title="Highlight all items that meet this requirement">
+							<strong>{r.id}</strong> {r.title}
+						</button>
+					{:else}
+						<strong>{r.id}</strong> {r.title}
+					{/if}
+				</li>
+			{/each}
+		</ul>
 	{/if}
 
 	{#if notes.length}
@@ -299,6 +330,30 @@
 		font: inherit;
 		text-decoration: underline;
 		touch-action: manipulation;
+	}
+	.meets {
+		list-style: none;
+		padding-left: 0;
+	}
+	.req-btn {
+		display: block;
+		width: 100%;
+		padding: 3px 6px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.req-btn:hover {
+		background: #fef3c7;
+	}
+	.req-btn.on {
+		background: #fde68a;
+		border-color: #b45309;
 	}
 	.note {
 		border: 1px solid #e2e8f0;

@@ -14,9 +14,27 @@ export { check, type CheckResult } from './api.js';
 export { buildDiagram, diagramBodySvg, layoutScore, type Diagram, type DiagramItem, type DiagramEdge, type DiagramNote, type DiagramOptions } from './render/diagram.js';
 export { buildLegend, renderLegendSvg, type Legend, type LegendItem, type LegendSection } from './render/legend.js';
 export { placeLabels } from './render/labels.js';
-export { renderAppendix } from './render/page.js';
+export { renderAppendix, requirementsCard } from './render/page.js';
 export * from './viewer/state.js';
 export { validateTours, tourCoverage, toursCoverage, stepCovers, stepLit, type TourCoverage, type CoverageItem } from './model/tours.js';
+export {
+	REQUIREMENTS_STEP_ID,
+	REQUIREMENT_KINDS,
+	REQUIREMENT_KIND_ORDER,
+	requirementKind,
+	isDerived,
+	mustBeAddressed,
+	groupRequirements,
+	detailLines,
+	requirementLine,
+	requirementsIntro,
+	requirementsMarkdown,
+	requirementsStep,
+	reviewTours,
+	stepRequirements,
+	unaddressedRequirements,
+	satisfiedBy
+} from './model/requirements.js';
 export {
 	validateSequences,
 	resolveMessage,

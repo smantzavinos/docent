@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { Scenario, Tour } from '../model/types.js';
+	import type { Requirement, Scenario, Tour } from '../model/types.js';
+	import { detailLines, groupRequirements, isDerived } from '../model/requirements.js';
 	import type { DiagramNote } from '../render/diagram.js';
 	import { narrationHtml } from './tour.js';
 
@@ -9,6 +10,10 @@
 		exploring,
 		notes,
 		scenarios = [],
+		requirements = [],
+		satisfiedCounts,
+		isReqOn,
+		ontogglereq,
 		floating = false,
 		onprev,
 		onnext,
@@ -25,6 +30,12 @@
 		notes: DiagramNote[];
 		/** Scenarios the current step walks. */
 		scenarios?: Scenario[];
+		/** The requirements the current step meets; on the generated requirements step, all of them. */
+		requirements?: Requirement[];
+		/** Number of items satisfying each requirement id, so requirements can toggle highlighting. */
+		satisfiedCounts?: Map<string, number>;
+		isReqOn?: (id: string) => boolean;
+		ontogglereq?: (id: string) => void;
 		/** Over the diagram (the compact layout) rather than in a column of its own. */
 		floating?: boolean;
 		onprev: () => void;
@@ -60,6 +71,57 @@
 	<div class="count">{index + 1} / {total}</div>
 	<h2>{step.title}</h2>
 	<div class="body">{@html narrationHtml(step.body)}</div>
+
+	{#if step.generated === 'requirements'}
+		<div class="reqlist" aria-label="Requirements">
+			{#each groupRequirements(requirements) as grp (grp.kind)}
+				<h3>{grp.label}</h3>
+				<ul>
+					{#each grp.items as r (r.id)}
+						{@const n = satisfiedCounts?.get(r.id) ?? 0}
+						{@const details = detailLines(r)}
+						<li class:derived={isDerived(r)}>
+							{#if n && ontogglereq}
+								<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
+										{#if r.source}<small>Source: {r.source}</small>{/if}
+										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									</span>
+								</button>
+							{:else}
+								<div class="req-row">
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										{#if r.source}<small>Source: {r.source}</small>{/if}
+										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									</span>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/each}
+		</div>
+	{:else if requirements.length}
+		<ul class="meets" aria-label="Requirements this step meets">
+			{#each requirements as r (r.id)}
+				{@const n = satisfiedCounts?.get(r.id) ?? 0}
+				<li>
+					{#if n && ontogglereq}
+						<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
+							<span class="rid">{r.id}</span>
+							<span class="rt">{r.title}<span class="met">→ {n}</span></span>
+						</button>
+					{:else}
+						<span class="rid">{r.id}</span> {r.title}
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 
 	{#if scenarios.length}
 		<ul class="scenarios" aria-label="Scenarios this step walks">
@@ -235,6 +297,105 @@
 		border-left: 3px solid #2563eb;
 		background: #eff6ff;
 		font-size: 12.5px;
+	}
+	.meets {
+		list-style: none;
+		margin: 8px 0;
+		padding: 6px 10px;
+		border-left: 3px solid #b45309;
+		background: #fffbeb;
+		font-size: 12.5px;
+	}
+	.meets::before {
+		content: 'Meets';
+		display: block;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #b45309;
+	}
+	.reqlist {
+		margin: 8px 0;
+		padding: 4px 10px 8px;
+		border-left: 3px solid #b45309;
+		background: #fffdf7;
+		font-size: 12.5px;
+		max-height: 50vh;
+		overflow: auto;
+	}
+	.reqlist h3 {
+		margin: 8px 0 2px;
+		font-size: 10px;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #64748b;
+	}
+	.reqlist ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.reqlist li {
+		padding: 1px 0;
+	}
+	.req-row,
+	.req-btn {
+		display: flex;
+		gap: 8px;
+		box-sizing: border-box;
+		width: 100%;
+		padding: 2px 4px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+		line-height: 1.4;
+	}
+	.req-btn {
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.req-btn:hover {
+		background: #fef3c7;
+	}
+	.req-btn.on {
+		background: #fde68a;
+		border-color: #b45309;
+	}
+	.reqlist small {
+		display: block;
+		color: #64748b;
+	}
+	.reqlist small.detail {
+		color: #475569;
+		margin-top: 2px;
+	}
+	.met {
+		margin-left: 6px;
+		color: #64748b;
+		font-size: 11px;
+	}
+	.rid {
+		flex: none;
+		min-width: 26px;
+		font-weight: 700;
+		color: #92400e;
+	}
+	.tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 0 5px;
+		border: 1px solid #b45309;
+		border-radius: 2px;
+		color: #b45309;
+		font-size: 10px;
+		font-style: normal;
+		font-weight: 700;
+		text-transform: uppercase;
+		background: #fffbeb;
 	}
 	.sid {
 		font-weight: 700;

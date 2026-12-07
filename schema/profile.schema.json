@@ -459,6 +459,13 @@
 						"off"
 					]
 				},
+				"requirementCoverage": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
 				"titleMaxChars": {
 					"type": "integer"
 				},
@@ -466,6 +473,9 @@
 					"type": "integer"
 				},
 				"labelMaxChars": {
+					"type": "integer"
+				},
+				"requirementMaxChars": {
 					"type": "integer"
 				}
 			}

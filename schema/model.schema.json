@@ -548,6 +548,13 @@
 							"type": "string"
 						}
 					},
+					"satisfies": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+						}
+					},
 					"views": {
 						"type": "array",
 						"items": {
@@ -649,6 +656,13 @@
 					},
 					"toField": {
 						"type": "string"
+					},
+					"satisfies": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+						}
 					},
 					"views": {
 						"type": "array",
@@ -951,6 +965,13 @@
 										"type": "string",
 										"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
 									}
+								},
+								"requirements": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+									}
 								}
 							}
 						}
@@ -1042,6 +1063,56 @@
 					},
 					"title": {
 						"type": "string"
+					}
+				}
+			}
+		},
+		"requirements": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"id",
+					"title"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"id": {
+						"type": "string",
+						"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+					},
+					"title": {
+						"type": "string"
+					},
+					"kind": {
+						"enum": [
+							"requirement",
+							"constraint",
+							"out-of-scope",
+							"assumption"
+						]
+					},
+					"origin": {
+						"enum": [
+							"stated",
+							"derived"
+						]
+					},
+					"source": {
+						"type": "string"
+					},
+					"details": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						]
 					}
 				}
 			}

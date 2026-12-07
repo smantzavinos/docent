@@ -132,6 +132,21 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 		if (scenarioIds.has(s.id)) err('duplicate-id', `scenario id "${s.id}" is not unique`, `scenario:${s.id}`);
 		scenarioIds.add(s.id);
 	}
+	const requirementIds = new Set<string>();
+	const reqMax = rules.requirementMaxChars ?? 120;
+	for (const r of model.requirements ?? []) {
+		const at = `requirement:${r.id}`;
+		if (requirementIds.has(r.id)) err('duplicate-id', `requirement id "${r.id}" is not unique`, at);
+		requirementIds.add(r.id);
+		if (!r.title.trim()) err('empty-requirement', `requirement "${r.id}" has no text`, at);
+		if (r.title.length > reqMax) lint(rules.textBudget, 'text-budget', `requirement is ${r.title.length} chars (budget ${reqMax}); put the rest in details`, at);
+	}
+	const checkSatisfies = (ids: string[] | undefined, at: string) => {
+		for (const r of ids ?? []) if (!requirementIds.has(r)) err('unknown-ref', `requirement "${r}" is not in the model's requirements`, at);
+		if (new Set(ids).size !== (ids ?? []).length) err('duplicate-id', `the same requirement is listed twice in "satisfies"`, at);
+	};
+	model.elements.forEach((e) => checkSatisfies(e.satisfies, e.id));
+	(model.relationships ?? []).forEach((r) => checkSatisfies(r.satisfies, r.id));
 
 	const checkChange = (value: string | undefined, at: string) => {
 		if (value !== undefined && !profile.changeStates[value]) err('unknown-change-state', `change state "${value}" is not in the profile`, at);
@@ -301,6 +316,7 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 		out.push(...validateSequences(model, profile));
 		for (const d of validateTours(model, profile)) {
 			if (d.code === 'tour-coverage' || d.code === 'scenario-coverage') lint(rules.tourCoverage, d.code, d.message, d.at);
+			else if (d.code === 'requirement-coverage' || d.code === 'missing-requirements') lint(rules.requirementCoverage, d.code, d.message, d.at);
 			else out.push(d);
 		}
 	}

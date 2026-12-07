@@ -1,12 +1,13 @@
 // Validates and renders every examples/*/model.docent.json view to <dir>/<view>.svg (+ .png with --png),
 // and exports each tour to <dir>/tour/ (one sub-directory per tour when there are several).
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { check } from '../src/lib/api.js';
 import { renderView } from '../src/lib/render/page.js';
 import { renderSequence } from '../src/lib/render/sequence.js';
 import { exportTour } from '../src/lib/render/tour-export.js';
+import { reviewTours } from '../src/lib/model/requirements.js';
 
 const png = process.argv.includes('--png');
 let failed = false;
@@ -43,10 +44,13 @@ for (const dir of readdirSync('examples', { withFileTypes: true }).filter((d) =>
 		console.log(`wrote ${out} (${r.width}×${r.height})`);
 		if (png) execFileSync('magick', ['-density', '110', '-background', 'white', out, out.replace(/\.svg$/, '.png')]);
 	}
-	const tours = res.model.tours ?? [];
+	// as a reviewer walks them: the requirements step first (DECISIONS 84)
+	const tours = reviewTours(res.model);
 	for (const tour of tours) {
 		const tdir = join('examples', dir.name, 'tour', ...(tours.length > 1 ? [tour.id] : []));
 		mkdirSync(tdir, { recursive: true });
+		// step files are numbered, so a step added in front renames every file after it
+		for (const f of readdirSync(tdir)) if (/^\d{2}-.*\.(svg|png)$/.test(f)) rmSync(join(tdir, f));
 		const ex = await exportTour(res.model, res.profile, tour);
 		for (const st of ex.steps) {
 			const out = join(tdir, st.file);

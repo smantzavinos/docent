@@ -16,6 +16,8 @@
 	import Panel from './Panel.svelte';
 	import TourCard from './TourCard.svelte';
 	import { stepScenarios } from '../model/tours.js';
+	import { reviewTours, satisfiedBy, stepRequirements } from '../model/requirements.js';
+	import RequirementsPanel from './RequirementsPanel.svelte';
 	import { stepBounds } from '../render/tour.js';
 	import { currentStep, explore, gotoStep, startTour, stepFilter, tourFromHash, tourHash, type TourState } from './tour.js';
 	import {
@@ -125,7 +127,17 @@
 	const checked = $derived(modelJson ? check(modelJson, profileJson) : undefined);
 	const views = $derived(checked?.model?.views ?? []);
 	const sequences = $derived(checked?.model?.sequences ?? []);
-	const tours = $derived(checked?.model?.tours ?? []);
+	// every tour starts with the requirements when the model has them (DECISIONS 84)
+	const tours = $derived(checked?.model ? reviewTours(checked.model) : []);
+	const reqSatisfiedCounts = $derived(
+		checked?.model ? new Map([...satisfiedBy(checked.model).entries()].map(([id, items]) => [id, items.length])) : new Map<string, number>()
+	);
+	const isReqHighlighted = (id: string) => isHighlighted(filter, `requirement:${id}`);
+	function toggleRequirement(id: string) {
+		const base = tourState && !tourState.exploring ? { ...filter, highlight: [], spotlight: undefined, path: undefined } : filter;
+		touched();
+		filter = toggleHighlight(base, `requirement:${id}`);
+	}
 	const activeSequence = $derived(sequenceId ? sequences.find((s) => s.id === sequenceId) : undefined);
 	const active = $derived(currentStep(tourState, tours));
 	const hasRightContent = $derived(
@@ -285,7 +297,7 @@
 				if (reloading) {
 					reloading = false;
 					pending = undefined;
-					const cs = untrack(() => currentStep(tourState, res.model!.tours ?? []));
+					const cs = untrack(() => currentStep(tourState, reviewTours(res.model!)));
 					if (touring && cs && cs.step.view === d.scene.view.id) filter = stepFilter(res.model!, res.profile!, cs.step);
 					return;
 				}
@@ -337,7 +349,8 @@
 		if (!m || !pendingTour) return;
 		const pt = pendingTour;
 		pendingTour = undefined;
-		const t = pt.tour ? (m.tours ?? []).find((x) => x.id === pt.tour) : m.tours?.[0];
+		const ts = reviewTours(m);
+		const t = pt.tour ? ts.find((x) => x.id === pt.tour) : ts[0];
 		if (t) untrack(() => applyStep(startTour(t, pt.step)));
 	});
 
@@ -345,7 +358,7 @@
 		const onHash = () => {
 			const m = checked?.model;
 			if (!m) return;
-			const ts = tourFromHash(location.hash, m.tours ?? []);
+			const ts = tourFromHash(location.hash, reviewTours(m));
 			const cur = untrack(() => tourState);
 			if (ts && (ts.tour !== cur?.tour || ts.index !== cur?.index)) applyStep(ts);
 		};
@@ -565,7 +578,7 @@
 	/** Show a tour step: switch view if needed, apply its filter state, glide the camera to it. */
 	function applyStep(next: TourState) {
 		const res = checked;
-		const cs = currentStep(next, res?.model?.tours ?? []);
+		const cs = currentStep(next, res?.model ? reviewTours(res.model) : []);
 		if (!res?.model || !res.profile || !cs) return;
 		if (flowState) stopFlow();
 		sequenceId = undefined;
@@ -795,6 +808,13 @@
 		<h1>{d.scene.view.title}</h1>
 		{#if d.scene.view.subtitle}<p>{d.scene.view.subtitle}</p>{/if}
 	</div>
+	{#if d.scene.model.requirements?.length}
+		<RequirementsPanel
+			model={d.scene.model}
+			isOn={isReqHighlighted}
+			ontoggle={toggleRequirement}
+		/>
+	{/if}
 	{#if d.scene.view.focus?.length}
 		<div class="focus">
 			<h3>Review focus</h3>
@@ -935,6 +955,10 @@
 		exploring={state.exploring}
 		notes={stepNotes}
 		scenarios={stepScenarios(checked?.model ?? {}, cs.step)}
+		requirements={cs.step.generated === 'requirements' ? (checked?.model?.requirements ?? []) : stepRequirements(checked?.model ?? {}, cs.step)}
+		satisfiedCounts={reqSatisfiedCounts}
+		isReqOn={isReqHighlighted}
+		ontogglereq={toggleRequirement}
 		{floating}
 		onprev={() => stepBy(-1)}
 		onnext={() => stepBy(1)}
@@ -947,11 +971,17 @@
 {/snippet}
 
 {#snippet details(d: Diagram, id: string)}
-	<Panel diagram={d} {id} onselect={(next) => {
-		if (tourState) touched();
-		picked = !!next;
-		filter = { ...filter, selected: next };
-	}} />
+	<Panel
+		diagram={d}
+		{id}
+		isReqOn={isReqHighlighted}
+		ontogglereq={toggleRequirement}
+		onselect={(next) => {
+			if (tourState) touched();
+			picked = !!next;
+			filter = { ...filter, selected: next };
+		}}
+	/>
 {/snippet}
 
 {#snippet noteList(notes: DiagramNote[])}

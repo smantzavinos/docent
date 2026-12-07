@@ -9,6 +9,43 @@
 		"baseline": "example",
 		"note": "Invented example mirroring a real secure paged-reads change."
 	},
+	"requirements": [
+		{
+			"id": "R1",
+			"title": "The stock page shows its rows even when metadata, counts or tags fail to load",
+			"source": "Support tickets: blank stock page during the tag-service outage"
+		},
+		{
+			"id": "R2",
+			"title": "No read loads every item: each read is bounded and authorised on its own",
+			"source": "Platform team: read budget per call"
+		},
+		{
+			"id": "R3",
+			"kind": "constraint",
+			"title": "Page cursors never expose raw sort values to the browser",
+			"source": "Security review",
+			"details": "Sort values include supplier prices; a cursor that carries them leaks them."
+		},
+		{
+			"id": "R4",
+			"kind": "constraint",
+			"origin": "derived",
+			"title": "The bulk collector is deleted, with no fallback to it",
+			"details": "Inferred from R2: a fallback would keep an unbounded read reachable."
+		},
+		{
+			"id": "R5",
+			"kind": "out-of-scope",
+			"title": "Making placements always point at a real item (divergence DV-2)"
+		},
+		{
+			"id": "R6",
+			"kind": "assumption",
+			"origin": "derived",
+			"title": "Dashboard counts may include rows of a newer version than the page shows"
+		}
+	],
 	"views": [
 		{
 			"id": "engineering",
@@ -37,6 +74,7 @@
 		},
 		{
 			"id": "loader",
+			"satisfies": ["R1"],
 			"kind": "component",
 			"parent": "web",
 			"title": "Page loader",
@@ -95,6 +133,7 @@
 		},
 		{
 			"id": "page",
+			"satisfies": ["R2"],
 			"code": ["examples/paged-reads/code/items.ts#page"],
 			"kind": "component",
 			"parent": "api",
@@ -106,6 +145,7 @@
 		},
 		{
 			"id": "summary",
+			"satisfies": ["R2"],
 			"code": ["examples/paged-reads/code/items.ts#summary"],
 			"kind": "component",
 			"parent": "api",
@@ -116,6 +156,7 @@
 		},
 		{
 			"id": "meta",
+			"satisfies": ["R1"],
 			"kind": "component",
 			"parent": "api",
 			"title": "Facets · totals · tags · options",
@@ -175,6 +216,7 @@
 		},
 		{
 			"id": "seal",
+			"satisfies": ["R3"],
 			"code": ["examples/paged-reads/code/cursor.ts#seal", "examples/paged-reads/code/cursor.ts#open"],
 			"kind": "component",
 			"parent": "api",
@@ -193,6 +235,7 @@
 		},
 		{
 			"id": "collector",
+			"satisfies": ["R4"],
 			"kind": "component",
 			"parent": "api",
 			"title": "items.getAll collector",
@@ -328,6 +371,7 @@
 		},
 		{
 			"id": "key",
+			"satisfies": ["R3"],
 			"kind": "secret",
 			"title": "Cursor sealing key",
 			"subtitle": "64-byte key per deployment",
@@ -511,6 +555,7 @@
 		},
 		{
 			"id": "retire",
+			"satisfies": ["R4"],
 			"from": "collector",
 			"to": "page",
 			"kind": "replaced-by",
@@ -628,6 +673,7 @@
 				{
 					"id": "page-read",
 					"title": "Page read path",
+					"requirements": ["R1", "R2"],
 					"view": "engineering",
 					"path": [
 						"seedPage",
@@ -640,6 +686,7 @@
 				{
 					"id": "summary-read",
 					"title": "Summary read path",
+					"requirements": ["R2"],
 					"view": "engineering",
 					"path": [
 						"cardRead",
@@ -654,6 +701,7 @@
 				{
 					"id": "budgets",
 					"title": "Each read meters itself",
+					"requirements": ["R1", "R2"],
 					"view": "engineering",
 					"focus": [
 						"meta",
@@ -688,6 +736,7 @@
 				{
 					"id": "sealing",
 					"title": "Sealed continuation",
+					"requirements": ["R3"],
 					"view": "engineering",
 					"path": [
 						"sealCut",
@@ -702,6 +751,7 @@
 				{
 					"id": "removed",
 					"title": "The bulk collector goes",
+					"requirements": ["R4"],
 					"view": "engineering",
 					"focus": [
 						"collector",

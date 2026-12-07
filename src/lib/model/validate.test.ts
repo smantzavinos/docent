@@ -289,6 +289,7 @@ describe('scenarios', () => {
 	const withScenarios = (ids: string[], walked?: string[], tour = true): Model => ({
 		...clone(base),
 		scenarios: ids.map((id) => ({ id, title: `Scenario ${id}` })),
+		requirements: [{ id: 'R0', title: 'Anything else', kind: 'out-of-scope' }],
 		...(tour && { tours: [{ id: 'review', title: 'Review', steps: [step(walked)] }] })
 	});
 	const said = (m: Model, profile?: unknown) => check(m, profile).diagnostics.map((d) => `${d.severity} ${d.code}: ${d.message}`);

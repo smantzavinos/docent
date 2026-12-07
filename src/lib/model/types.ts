@@ -35,7 +35,40 @@ export interface Model {
 	 * Tour steps name the scenarios they walk; a scenario no step walks is reported.
 	 */
 	scenarios?: Scenario[];
+	/**
+	 * What the design was asked to do and the decisions it was given: the basis of the design,
+	 * reviewed before it. If a requirement is wrong, the design built on it is wrong too. Drawn first
+	 * on every static view, listed first in the viewer, and walked as the first step of every tour.
+	 */
+	requirements?: Requirement[];
 }
+
+/**
+ * One requirement the design is built on (DECISIONS 82–87). `title` is the requirement itself, as
+ * one statement; the rest is context for the reviewer.
+ */
+export interface Requirement {
+	id: string;
+	/** The requirement as one statement (≤ `rules.requirementMaxChars`, default 120). */
+	title: string;
+	/**
+	 * `requirement` (default): what the design must achieve. `constraint`: a decision handed to the
+	 * design (it must be built this way). `out-of-scope`: deliberately not addressed. `assumption`:
+	 * taken as true without being checked.
+	 */
+	kind?: RequirementKind;
+	/**
+	 * `stated` (default): given by whoever asked for the change. `derived`: inferred by the author of
+	 * the model; the reviewer must confirm it, since nobody asked for it.
+	 */
+	origin?: 'stated' | 'derived';
+	/** Who stated it or where it comes from (a person, a ticket, a document). */
+	source?: string;
+	/** Longer explanation: shown in the viewer and the appendix. */
+	details?: string | string[];
+}
+
+export type RequirementKind = 'requirement' | 'constraint' | 'out-of-scope' | 'assumption';
 
 export interface Sequence {
 	id: string;
@@ -144,6 +177,13 @@ export interface TourStep {
 	onlyChanges?: boolean;
 	/** Ids of the scenarios this step walks. Shown under the narration. */
 	scenarios?: string[];
+	/** Ids of the requirements this step shows being met. Shown under the narration. */
+	requirements?: string[];
+	/**
+	 * Written by the tool only: `requirements` marks the step docent puts first in every tour of a
+	 * model that has requirements (DECISIONS 84). Not part of the JSON schema.
+	 */
+	generated?: 'requirements';
 }
 
 export interface TourHighlight {
@@ -231,6 +271,8 @@ export interface Element {
 	 * statement) and `path#f.case('x')`. Several when it spans definitions or files. Not rendered.
 	 */
 	code?: string[];
+	/** Ids of the requirements this element exists to meet. Lights it when the requirement is picked. */
+	satisfies?: string[];
 	/** Restrict this element to these view ids. */
 	views?: string[];
 	/**
@@ -299,6 +341,8 @@ export interface Relationship {
 	delta?: 'added' | 'removed';
 	fromField?: string;
 	toField?: string;
+	/** Ids of the requirements this connector exists to meet (see `Element.satisfies`). */
+	satisfies?: string[];
 	views?: string[];
 	/** See `Element.revision`. */
 	revision?: 'removed';
@@ -474,9 +518,16 @@ export interface LintRules {
 	missingPattern?: Severity;
 	/** A cross-element, non-return sequence message that does not link to a model relationship. Default warning. */
 	unlinkedSequenceMessage?: Severity;
+	/**
+	 * A model with a tour but no requirements, and requirements (or constraints) that no tour step
+	 * names. Default warning.
+	 */
+	requirementCoverage?: Severity;
 	titleMaxChars?: number;
 	subtitleMaxChars?: number;
 	labelMaxChars?: number;
+	/** Budget for a requirement's title (default 120). */
+	requirementMaxChars?: number;
 }
 
 /** A profile as written on disk: every catalog is optional when it `extends` another profile. */
