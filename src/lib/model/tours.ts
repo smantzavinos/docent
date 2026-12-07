@@ -301,8 +301,9 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 			stepIds.add(s.id);
 			for (const id of s.scenarios ?? []) if (!scenarios.has(id)) err('unknown-ref', `scenario "${id}" is not in the model's scenarios`, at);
 			for (const id of s.requirements ?? []) if (!requirements.has(id)) err('unknown-ref', `requirement "${id}" is not in the model's requirements`, at);
+			if (new Set(s.requirements).size !== (s.requirements ?? []).length) err('duplicate-id', `the same requirement is listed twice in "requirements"`, at);
 			if (s.id === REQUIREMENTS_STEP_ID && requirements.size)
-				err('reserved-step-id', `step id "${REQUIREMENTS_STEP_ID}" is reserved: c4ish adds a step with that id at the start of every tour of a model with requirements`, at);
+				err('reserved-step-id', `step id "${REQUIREMENTS_STEP_ID}" is reserved: docent adds a step with that id at the start of every tour of a model with requirements`, at);
 			const vi = index.get(s.view);
 			if (!vi) {
 				err('unknown-view', `view "${s.view}" does not exist`, at);

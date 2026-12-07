@@ -51,7 +51,7 @@ export async function exportTour(model: Model, profile: Profile, tour: Tour): Pr
 	const slides = tour.steps
 		.map(
 			(s, i) =>
-				`<section data-step="${esc(s.id)}"><header><span class="n">${i + 1} / ${total}</span><h2>${esc(s.title)}</h2>${narrationHtml(stepNarration(model, s))}</header>` +
+				`<section data-step="${esc(s.id)}"><header><span class="n">${i + 1} / ${total}</span><h2>${esc(s.title)}</h2>${narrationHtml(s.generated === 'requirements' ? s.body : stepNarration(model, s))}</header>` +
 				`<img src="${esc(steps[i].file)}" alt="${esc(s.title)}" width="${steps[i].width}" height="${steps[i].height}"></section>`
 		)
 		.join('\n');

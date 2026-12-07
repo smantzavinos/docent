@@ -15,16 +15,16 @@ What changes, the two read paths, the proposed patterns, then the risks.
 
 **Constraints (decisions given to the design)**
 
-- **R3** Page cursors never expose raw sort values to the browser · *Constraint* · source: Security review
-- **R4** The bulk collector is deleted, with no fallback to it · *Constraint* · *derived: confirm*
+- **R3** Page cursors never expose raw sort values to the browser · source: Security review
+- **R4** The bulk collector is deleted, with no fallback to it · *derived: confirm*
 
 **Out of scope**
 
-- **R5** Making placements always point at a real item (divergence DV-2) · *Out of scope*
+- **R5** Making placements always point at a real item (divergence DV-2)
 
 **Assumptions**
 
-- **R6** Dashboard counts may include rows of a newer version than the page shows · *Assumption* · *derived: confirm*
+- **R6** Dashboard counts may include rows of a newer version than the page shows · *derived: confirm*
 
 ![Requirements](01-requirements.svg)
 

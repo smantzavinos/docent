@@ -86,11 +86,11 @@ describe('requirements: validation', () => {
 		expect(said(m).sort()).toEqual(['error duplicate-id', 'error duplicate-id', 'error empty-requirement', 'error unknown-ref']);
 	});
 
-	it('rejects a step naming an unknown requirement, and a step using the reserved id', () => {
+	it('rejects a step naming an unknown or duplicate requirement, and a step using the reserved id', () => {
 		const m = clone(base);
-		m.tours![0].steps[1].requirements = ['R8'];
+		m.tours![0].steps[1].requirements = ['R8', 'R1', 'R1'];
 		m.tours![0].steps[1].id = REQUIREMENTS_STEP_ID;
-		expect(said(m).sort()).toEqual(['error reserved-step-id', 'error unknown-ref']);
+		expect(said(m).sort()).toEqual(['error duplicate-id', 'error reserved-step-id', 'error unknown-ref']);
 		// without requirements there is no generated step, so the id is free
 		const free = clone(base);
 		delete free.requirements;
@@ -131,12 +131,13 @@ describe('requirements: the generated first step', () => {
 		expect(reviewTours(m)).toBe(m.tours);
 	});
 
-	it('narrates the list grouped by kind, and asks for derived ones to be confirmed', () => {
+	it('narrates the list grouped by kind without repeating kind tags, and asks for derived ones to be confirmed', () => {
 		const md = stepNarration(base, reviewTours(base)[0].steps[0])!;
 		expect(md).toContain('**1 is derived**');
 		expect(groupRequirements(base.requirements!).map((g) => g.kind)).toEqual(['requirement', 'constraint', 'out-of-scope', 'assumption']);
 		expect(md).toContain('- **R1** Save items · source: Owner');
-		expect(md).toContain('- **R2** One write path · *Constraint* · *derived: confirm*');
+		expect(md).toContain('- **R2** One write path · *derived: confirm*');
+		expect(md).not.toContain('*Constraint*');
 		expect(md.indexOf('R1')).toBeLessThan(md.indexOf('R2'));
 		expect(requirementsMarkdown(base.requirements!)).toBe(md);
 	});
@@ -180,9 +181,11 @@ describe('requirements: shown first', () => {
 		expect(ex.steps[0].svg).toContain('>REQUIREMENTS<');
 		expect(ex.steps[1].svg).not.toContain('>REQUIREMENTS<');
 		expect(ex.markdown).toContain('## 1. Requirements\n');
-		expect(ex.markdown).toContain('- **R3** Deleting items · *Out of scope*');
+		expect(ex.markdown).toContain('**Out of scope**\n\n- **R3** Deleting items');
 		expect(ex.markdown).toContain('Meets: **R1** Save items');
-		expect(ex.html).toContain('<li><strong>R1</strong> Save items · source: Owner</li>');
+		// slideshow header carries the intro without duplicating the full card drawn in 01-requirements.svg
+		expect(ex.html).toContain('<strong>1 is derived</strong>');
+		expect(ex.html).not.toContain('<li><strong>R1</strong>');
 	});
 
 	it('a requirement lights what satisfies it in the viewer', async () => {
@@ -218,11 +221,30 @@ describe('requirements: comparing versions', () => {
 		expect(review.requirements).toEqual(after.requirements);
 		const steps = reviewTours(review)[0].steps;
 		expect(steps.map((s) => s.id)).toEqual([REQUIREMENTS_STEP_ID, 'overview', 'requirement:R2', 'element:tbl']);
-		// a requirement step spotlights what meets it, when an element does
+		// spotlights a relationship that satisfies the requirement
+		expect(steps[2]).toMatchObject({ id: 'requirement:R2', focus: ['w'] });
+		// and spotlights an element that satisfies the requirement
 		const r1 = clone(base);
 		r1.requirements![0].kind = 'constraint';
 		const walked = reviewTours(differenceModel(base, r1, profile, diffModels(base, r1)))[0].steps;
 		expect(walked[2]).toMatchObject({ id: 'requirement:R1', focus: ['svc'] });
+	});
+
+	it('keeps dropped elements and relationships when the requirement they satisfied is also removed', () => {
+		const { profile } = resolved();
+		const after = clone(base);
+		after.requirements = after.requirements!.filter((r) => r.id !== 'R1' && r.id !== 'R2');
+		after.elements = after.elements.filter((e) => e.id !== 'svc');
+		after.relationships = [];
+		after.tours = [];
+		const review = differenceModel(base, after, profile, diffModels(base, after));
+		const ghostEl = review.elements.find((e) => e.id === 'svc');
+		const ghostRel = review.relationships?.find((r) => r.id === 'w');
+		expect(ghostEl?.revision).toBe('removed');
+		expect(ghostEl?.satisfies).toBeUndefined();
+		expect(ghostRel?.revision).toBe('removed');
+		expect(ghostRel?.satisfies).toBeUndefined();
+		expect(check(review, profile).ok).toBe(true);
 	});
 });
 

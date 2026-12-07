@@ -38,7 +38,7 @@ A model describes **one planned change** and the unchanged context it touches. I
 
 ## Requirements
 
-Requirements are the basis of the design, so a reviewer checks them before the design. c4ish shows them first everywhere: above the review focus on every static view, at the top of the viewer's side column, and as step 1 of every tour, a step c4ish adds itself (id `requirements`; a tour step of yours cannot use that id).
+Requirements are the basis of the design, so a reviewer checks them before the design. docent shows them first everywhere: above the review focus on every static view, at the top of the viewer's side column, and as step 1 of every tour, a step docent adds itself (id `requirements`; a tour step of yours cannot use that id).
 
 ```json
 "requirements": [
@@ -227,7 +227,7 @@ A tour is an ordered list of steps. Each step is a view plus what is lit, with a
 
 **Paths must be contiguous.** Each connector starts where the last one ended. Write an intended gap as `{ "jump": true, "text": "later" }`.
 
-A good order: what changes for the user, the main flows as paths, the patterns in use, proposed patterns, what is removed, then the risks. The requirements need no step of yours: c4ish puts them first.
+A good order: what changes for the user, the main flows as paths, the patterns in use, proposed patterns, what is removed, then the risks. The requirements need no step of yours: docent puts them first.
 
 ## Comparing two versions
 

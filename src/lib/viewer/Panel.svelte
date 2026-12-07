@@ -2,7 +2,19 @@
 	import type { Diagram } from '../render/diagram.js';
 	import { changeStyle, isDropped } from '../render/node.js';
 
-	let { diagram, id, onselect }: { diagram: Diagram; id: string; onselect: (id: string | undefined) => void } = $props();
+	let {
+		diagram,
+		id,
+		onselect,
+		isReqOn,
+		ontogglereq
+	}: {
+		diagram: Diagram;
+		id: string;
+		onselect: (id: string | undefined) => void;
+		isReqOn?: (id: string) => boolean;
+		ontogglereq?: (id: string) => void;
+	} = $props();
 
 	const scene = $derived(diagram.scene);
 	const profile = $derived(scene.profile);
@@ -146,7 +158,17 @@
 	{#if satisfies.length}
 		<h3>Meets requirements</h3>
 		<ul class="meets">
-			{#each satisfies as r (r.id)}<li><strong>{r.id}</strong> {r.title}</li>{/each}
+			{#each satisfies as r (r.id)}
+				<li>
+					{#if ontogglereq}
+						<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title="Highlight all items that meet this requirement">
+							<strong>{r.id}</strong> {r.title}
+						</button>
+					{:else}
+						<strong>{r.id}</strong> {r.title}
+					{/if}
+				</li>
+			{/each}
 		</ul>
 	{/if}
 
@@ -308,6 +330,30 @@
 		font: inherit;
 		text-decoration: underline;
 		touch-action: manipulation;
+	}
+	.meets {
+		list-style: none;
+		padding-left: 0;
+	}
+	.req-btn {
+		display: block;
+		width: 100%;
+		padding: 3px 6px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.req-btn:hover {
+		background: #fef3c7;
+	}
+	.req-btn.on {
+		background: #fde68a;
+		border-color: #b45309;
 	}
 	.note {
 		border: 1px solid #e2e8f0;

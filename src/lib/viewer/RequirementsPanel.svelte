@@ -3,7 +3,7 @@
 	import { detailLines, groupRequirements, isDerived, satisfiedBy } from '../model/requirements.js';
 
 	/**
-	 * The model's requirements, first in the side column (DECISIONS 84). A requirement that some
+	 * The model's requirements, first in the side column (DECISIONS 85). A requirement that some
 	 * element or connector `satisfies` is a button: it lights them on the diagram, like a key row.
 	 */
 	let { model, isOn, ontoggle }: { model: Model; isOn: (id: string) => boolean; ontoggle: (id: string) => void } = $props();
@@ -21,28 +21,42 @@
 		<span class="count">{model.requirements?.length ?? 0}{#if derivedCount}, {derivedCount} derived{/if}</span>
 	</button>
 	{#if open}
-		{#each groups as grp (grp.kind)}
-			<h4>{grp.label}</h4>
-			<ul>
-				{#each grp.items as r (r.id)}
-					{@const n = by.get(r.id)?.length ?? 0}
-					{@const tip = [r.source ? `Source: ${r.source}` : '', ...detailLines(r)].filter(Boolean).join('\n')}
-					<li class:derived={isDerived(r)}>
-						{#if n}
-							<button class="req" class:on={isOn(r.id)} onclick={() => ontoggle(r.id)} title={[tip, `Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`].filter(Boolean).join('\n\n')}>
-								<span class="rid">{r.id}</span>
-								<span class="rt">{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span></span>
-							</button>
-						{:else}
-							<div class="req" title={tip || undefined}>
-								<span class="rid">{r.id}</span>
-								<span class="rt">{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}</span>
-							</div>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/each}
+		<div class="list">
+			{#each groups as grp (grp.kind)}
+				<h4>{grp.label}</h4>
+				<ul>
+					{#each grp.items as r (r.id)}
+						{@const n = by.get(r.id)?.length ?? 0}
+						{@const details = detailLines(r)}
+						<li class:derived={isDerived(r)}>
+							{#if n}
+								<button class="req" class:on={isOn(r.id)} onclick={() => ontoggle(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
+										{#if r.source}<small class="meta">Source: {r.source}</small>{/if}
+									</span>
+								</button>
+							{:else}
+								<div class="req">
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										{#if r.source}<small class="meta">Source: {r.source}</small>{/if}
+									</span>
+								</div>
+							{/if}
+							{#if details.length}
+								<details class="more">
+									<summary>Details</summary>
+									{#each details as line, i (i)}<p>{line}</p>{/each}
+								</details>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/each}
+		</div>
 	{/if}
 </section>
 
@@ -79,6 +93,11 @@
 		margin-left: auto;
 		font-size: 11px;
 		color: #64748b;
+	}
+	.list {
+		max-height: 40vh;
+		overflow-y: auto;
+		padding-right: 2px;
 	}
 	h4 {
 		margin: 8px 0 2px;
@@ -140,5 +159,25 @@
 		margin-left: 6px;
 		color: #64748b;
 		font-size: 11px;
+	}
+	.meta {
+		display: block;
+		color: #64748b;
+		font-size: 11px;
+	}
+	.more {
+		margin: 0 0 4px 38px;
+		font-size: 11.5px;
+		color: #475569;
+	}
+	.more summary {
+		cursor: pointer;
+		color: #92400e;
+		font-size: 11px;
+		touch-action: manipulation;
+	}
+	.more p {
+		margin: 3px 0 0;
+		line-height: 1.4;
 	}
 </style>

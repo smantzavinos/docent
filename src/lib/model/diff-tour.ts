@@ -10,7 +10,7 @@ import { viewMembers, viewRelationships } from './view.js';
  * then one step per item that was added, removed or changed. Each step shows the item where the
  * later version draws it. Its scenarios are left out, since the generated tour does not walk them.
  * Its requirements stay: they are reviewed first, as in any tour, and a requirement that differs is
- * walked before anything else, since the design rests on it (DECISIONS 86).
+ * walked before anything else, since the design rests on it (DECISIONS 87).
  *
  * An element or relationship that is gone is put back, marked `revision: "removed"`, so it is
  * drawn where it was (DECISIONS 48). Anything else that is gone (a contract, a note, a field) is
@@ -108,14 +108,21 @@ function withDropped(before: Model, after: Model, profile: Profile, diff: ModelD
 
 	const patterns = new Set([...Object.keys(profile.patterns), ...(model.proposedPatterns ?? []).map((p) => p.id)]);
 	const known = (p: string | null | undefined) => p === null || p === undefined || patterns.has(p);
+	const requirements = new Set((model.requirements ?? []).map((r) => r.id));
+	const stripSatisfies = (x: { satisfies?: string[] }) => {
+		if (!x.satisfies) return;
+		x.satisfies = x.satisfies.filter((id) => requirements.has(id));
+		if (!x.satisfies.length) delete x.satisfies;
+	};
 	let previous: string | undefined;
 	for (const e of before.elements) {
 		if (goneElements.has(e.id)) {
-			// a pattern that is gone too cannot be drawn: the step says what it was
+			// a pattern or requirement that is gone too cannot be referenced: the step says what it was
 			const ghost: Element = { ...structuredClone(e), revision: 'removed' };
 			if (!known(ghost.pattern)) delete ghost.pattern;
 			if (ghost.patterns) ghost.patterns = ghost.patterns.filter(known);
 			for (const part of ghost.parts ?? []) if (!known(part.pattern)) delete part.pattern;
+			stripSatisfies(ghost);
 			const at = previous === undefined ? -1 : model.elements.findIndex((x) => x.id === previous);
 			model.elements.splice(at + 1, 0, ghost);
 		}
@@ -127,6 +134,7 @@ function withDropped(before: Model, after: Model, profile: Profile, diff: ModelD
 		if (!goneRels.has(r.id) || !elements.has(r.from) || !elements.has(r.to)) continue;
 		const ghost: Relationship = { ...structuredClone(r), revision: 'removed' };
 		if (ghost.contract && !contracts.has(ghost.contract)) delete ghost.contract;
+		stripSatisfies(ghost);
 		(model.relationships ??= []).push(ghost);
 	}
 	// a view that listed a dropped item by id lists it again
@@ -237,8 +245,17 @@ export function differenceModel(before: Model, later: Model, profile: Profile, d
 			}
 			case 'requirement': {
 				// what meets it now, where the later version draws it
-				const meets = d.change === 'removed' ? [] : after.elements.filter((e) => e.satisfies?.includes(d.id)).map((e) => e.id);
-				return meets.length ? onElements(meets) : { view: first };
+				if (d.change === 'removed') return { view: first };
+				const elMeets = after.elements.filter((e) => e.satisfies?.includes(d.id)).map((e) => e.id);
+				const relMeets = (after.relationships ?? []).filter((r) => r.satisfies?.includes(d.id)).map((r) => r.id);
+				if (!elMeets.length && !relMeets.length) return { view: first };
+				const allView = shown.find((s) => elMeets.every((id) => s.members.has(id)) && relMeets.every((id) => s.rels.has(id)));
+				if (allView) return { view: allView.view, focus: [...elMeets, ...relMeets] };
+				for (const s of shown) {
+					const present = [...elMeets.filter((id) => s.members.has(id)), ...relMeets.filter((id) => s.rels.has(id))];
+					if (present.length) return { view: s.view, focus: present };
+				}
+				return { view: first };
 			}
 			default:
 				return { view: first };

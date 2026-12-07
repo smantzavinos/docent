@@ -1,9 +1,9 @@
 import type { Model, Requirement, RequirementKind, Tour, TourStep } from './types.js';
 
 /**
- * Requirements: the basis of the design, reviewed before it (DECISIONS 81–86).
+ * Requirements: the basis of the design, reviewed before it (DECISIONS 82–87).
  *
- * A model lists what the design was asked to do and the decisions it was handed. c4ish shows them
+ * A model lists what the design was asked to do and the decisions it was handed. docent shows them
  * first everywhere a reviewer starts: the static page draws them above the review focus, the viewer
  * lists them above the review focus, and every tour of the model begins with a step that only
  * lists them (`requirementsStep`), so they are confirmed before any step of the design.
@@ -38,9 +38,10 @@ export function groupRequirements(reqs: Requirement[]): { kind: RequirementKind;
 export const detailLines = (r: Pick<Requirement, 'details'>): string[] => (Array.isArray(r.details) ? r.details : r.details ? [r.details] : []);
 
 /** One requirement as a markdown line: `**R1** title · *Constraint* · *derived: confirm* · source`. */
-export function requirementLine(r: Requirement): string {
+export function requirementLine(r: Requirement, options: { showKind?: boolean } = {}): string {
 	const kind = requirementKind(r);
-	const tags = [kind !== 'requirement' ? `*${REQUIREMENT_KINDS[kind].label}*` : '', isDerived(r) ? '*derived: confirm*' : '', r.source ? `source: ${r.source}` : ''].filter(Boolean);
+	const showKind = options.showKind ?? true;
+	const tags = [showKind && kind !== 'requirement' ? `*${REQUIREMENT_KINDS[kind].label}*` : '', isDerived(r) ? '*derived: confirm*' : '', r.source ? `source: ${r.source}` : ''].filter(Boolean);
 	return `**${r.id}** ${r.title}${tags.length ? ` · ${tags.join(' · ')}` : ''}`;
 }
 
@@ -53,12 +54,12 @@ export function requirementsIntro(reqs: Requirement[]): string {
 /** The generated step's narration with the list, grouped by kind (markdown). */
 export function requirementsMarkdown(reqs: Requirement[]): string {
 	const parts = [requirementsIntro(reqs)].filter(Boolean);
-	for (const g of groupRequirements(reqs)) parts.push(`**${g.label}**\n\n${g.items.map((r) => `- ${requirementLine(r)}`).join('\n')}`);
+	for (const g of groupRequirements(reqs)) parts.push(`**${g.label}**\n\n${g.items.map((r) => `- ${requirementLine(r, { showKind: false })}`).join('\n')}`);
 	return parts.join('\n\n');
 }
 
 /**
- * The step c4ish puts first in a tour: the requirements alone, over the view the tour starts in,
+ * The step docent puts first in a tour: the requirements alone, over the view the tour starts in,
  * with nothing lit or dimmed. Its narration is the intro; viewers draw the list from the model.
  */
 export function requirementsStep(model: Pick<Model, 'requirements' | 'views'>, tour: Tour): TourStep {

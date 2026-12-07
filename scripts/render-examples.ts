@@ -44,7 +44,7 @@ for (const dir of readdirSync('examples', { withFileTypes: true }).filter((d) =>
 		console.log(`wrote ${out} (${r.width}×${r.height})`);
 		if (png) execFileSync('magick', ['-density', '110', '-background', 'white', out, out.replace(/\.svg$/, '.png')]);
 	}
-	// as a reviewer walks them: the requirements step first (DECISIONS 83)
+	// as a reviewer walks them: the requirements step first (DECISIONS 84)
 	const tours = reviewTours(res.model);
 	for (const tour of tours) {
 		const tdir = join('examples', dir.name, 'tour', ...(tours.length > 1 ? [tour.id] : []));

@@ -15,12 +15,12 @@ The product change first, then the write and read paths, the proposals and the o
 
 **Constraints (decisions given to the design)**
 
-- **R3** Released versions are frozen: only draft versions can change their pins · *Constraint* · source: Release process
-- **R4** Every pin write goes through one guarded mutation · *Constraint* · *derived: confirm*
+- **R3** Released versions are frozen: only draft versions can change their pins · source: Release process
+- **R4** Every pin write goes through one guarded mutation · *derived: confirm*
 
 **Out of scope**
 
-- **R5** Migrating the admin CLI off its direct pin writes · *Out of scope*
+- **R5** Migrating the admin CLI off its direct pin writes
 
 ![Requirements](01-requirements.svg)
 

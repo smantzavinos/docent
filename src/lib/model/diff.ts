@@ -160,7 +160,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		code: C
 	},
 	scenario: { title: T },
-	// the requirement is its statement: rewording it can change what the design must do (DECISIONS 86)
+	// the requirement is its statement: rewording it can change what the design must do (DECISIONS 87)
 	requirement: { title: S, kind: S, origin: S, source: T, details: T },
 	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, steps: S },
 	view: {},

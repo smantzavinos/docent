@@ -127,6 +127,43 @@ describe('docent export', () => {
 	}, 30_000);
 });
 
+describe('docent tour', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'docent-cli-tour-'));
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	it('respects rules.requirementCoverage=off under --strict and cleans stale numbered SVGs', () => {
+		const modelPath = join(dir, 'model.docent.json');
+		const profilePath = join(dir, 'profile.docent.json');
+		const outDir = join(dir, 'tour');
+		writeFileSync(
+			profilePath,
+			JSON.stringify({ profileVersion: 0, id: 'p', title: 'P', extends: 'default', rules: { requirementCoverage: 'off' } })
+		);
+		writeFileSync(
+			modelPath,
+			JSON.stringify({
+				schemaVersion: 1,
+				title: 'Tour Test',
+				requirements: [{ id: 'R1', title: 'Unmet requirement' }],
+				views: [{ id: 'eng', kind: 'engineering', title: 'Tour Test' }],
+				elements: [{ id: 'a', kind: 'component', title: 'A', change: 'new', pattern: null }],
+				tours: [{ id: 'review', title: 'Review', steps: [{ id: 'one', title: 'One', view: 'eng', focus: ['a'] }] }]
+			})
+		);
+		// pre-seed a stale numbered SVG from an older step layout
+		const stale = join(outDir, '09-stale.svg');
+		execFileSync('mkdir', ['-p', outDir]);
+		writeFileSync(stale, '<svg/>');
+
+		docent(['tour', modelPath, '--profile', profilePath, '--out', outDir, '--strict']);
+		expect(existsSync(stale)).toBe(false);
+		expect(existsSync(join(outDir, '01-requirements.svg'))).toBe(true);
+		expect(existsSync(join(outDir, '02-one.svg'))).toBe(true);
+		// without requirementCoverage=off, --strict fails on the unmet requirement
+		expect(() => docent(['tour', modelPath, '--out', outDir, '--strict'])).toThrow();
+	}, 30_000);
+});
+
 describe('docent code', () => {
 	const root = mkdtempSync(join(tmpdir(), 'docent-cli-code-'));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));

@@ -102,7 +102,7 @@ export async function renderView(model: Model, profile: Profile, options: Render
 			y += r.height + 12;
 		}
 	} else {
-		// the requirements come first: the design is reviewed against them (DECISIONS 84)
+		// the requirements come first: the design is reviewed against them (DECISIONS 85)
 		if (model.requirements?.length) {
 			const r = requirementsCard(model.requirements, cardW);
 			out.push(g(r.svg, { transform: translate(M, y) }));
@@ -306,19 +306,28 @@ export function requirementsCard(reqs: Requirement[], width: number): { svg: str
 		y += 18;
 		for (const r of grp.items) {
 			const derived = isDerived(r);
-			const inner = width - textX - 16 - (derived ? tagW + 10 : 0);
+			const fullInner = width - textX - 16;
+			const firstInner = derived ? fullInner - tagW - 10 : fullInner;
 			out.push(text(x0, y, r.id, { size: 12.5, weight: 700, fill: C.ink }));
 			if (derived) {
 				const tx = width - 16 - tagW;
 				out.push(rect(tx, y - 11, tagW, 15, { rx: 2, fill: '#fffbeb', stroke: REQ_ACCENT, 'stroke-width': 1 }));
 				out.push(text(tx + 6, y - 0.5, tag, { size: 9, weight: 700, fill: REQ_ACCENT, letterSpacing: 0.08 }));
 			}
-			for (const l of wrap(r.title, inner, 12.5, 'r', 3)) {
+			let titleLines: string[];
+			if (!derived || measure(r.title, 12.5, 'r') <= firstInner) {
+				titleLines = wrap(r.title, fullInner, 12.5, 'r', 3);
+			} else {
+				const first = wrap(r.title, firstInner, 12.5, 'r');
+				const rest = first.slice(1).join(' ');
+				titleLines = [first[0], ...(rest ? wrap(rest, fullInner, 12.5, 'r', 2) : [])];
+			}
+			for (const l of titleLines) {
 				out.push(text(textX, y, l, { size: 12.5, fill: C.ink }));
 				y += 18;
 			}
-			if (r.source) {
-				for (const l of wrap(`Source: ${r.source}`, inner, 11, 'r', 1)) out.push(text(textX, y - 2, l, { size: 11, fill: C.muted }));
+			if (r.source?.trim()) {
+				for (const l of wrap(`Source: ${r.source.trim()}`, fullInner, 11, 'r', 1)) out.push(text(textX, y - 2, l, { size: 11, fill: C.muted }));
 				y += 15;
 			}
 			y += 4;

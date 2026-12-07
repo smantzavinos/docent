@@ -44,7 +44,7 @@ export interface Model {
 }
 
 /**
- * One requirement the design is built on (DECISIONS 81–86). `title` is the requirement itself, as
+ * One requirement the design is built on (DECISIONS 82–87). `title` is the requirement itself, as
  * one statement; the rest is context for the reviewer.
  */
 export interface Requirement {
@@ -180,8 +180,8 @@ export interface TourStep {
 	/** Ids of the requirements this step shows being met. Shown under the narration. */
 	requirements?: string[];
 	/**
-	 * Written by the tool only: `requirements` marks the step c4ish puts first in every tour of a
-	 * model that has requirements (DECISIONS 83). Not part of the JSON schema.
+	 * Written by the tool only: `requirements` marks the step docent puts first in every tour of a
+	 * model that has requirements (DECISIONS 84). Not part of the JSON schema.
 	 */
 	generated?: 'requirements';
 }

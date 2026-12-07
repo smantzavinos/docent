@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { check } from '../api.js';
 import { validateModelSchema, validateProfile, validateProfileSchema, type Diagnostic } from '../model/validate.js';
@@ -506,7 +506,7 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 		console.error(
 			`requirements: ${reqs.length} (${derived} derived), shown first in each tour${unmet.length ? ` — met by no step: ${unmet.map((r) => r.id).join(', ')}` : ''}`
 		);
-		uncovered += unmet.length;
+		if ((result.profile.rules?.requirementCoverage ?? 'warning') !== 'off') uncovered += unmet.length;
 	}
 	const reviewed = new Map(reviewTours(model).map((t) => [t.id, t]));
 	const outFlag = flags.get('out');
@@ -514,6 +514,7 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 	for (const tour of tours) {
 		const dir = tours.length > 1 ? resolve(root, tour.id) : root;
 		mkdirSync(dir, { recursive: true });
+		for (const f of readdirSync(dir)) if (/^\d{2}-.*\.(svg|png)$/.test(f)) rmSync(resolve(dir, f));
 		const ex = await exportTour(model, result.profile, reviewed.get(tour.id) ?? tour);
 		for (const s of ex.steps) {
 			const out = resolve(dir, s.file);

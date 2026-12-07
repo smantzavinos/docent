@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Requirement, Scenario, Tour } from '../model/types.js';
-	import { groupRequirements, isDerived } from '../model/requirements.js';
+	import { detailLines, groupRequirements, isDerived } from '../model/requirements.js';
 	import type { DiagramNote } from '../render/diagram.js';
 	import { narrationHtml } from './tour.js';
 
@@ -11,6 +11,9 @@
 		notes,
 		scenarios = [],
 		requirements = [],
+		satisfiedCounts,
+		isReqOn,
+		ontogglereq,
 		floating = false,
 		onprev,
 		onnext,
@@ -29,6 +32,10 @@
 		scenarios?: Scenario[];
 		/** The requirements the current step meets; on the generated requirements step, all of them. */
 		requirements?: Requirement[];
+		/** Number of items satisfying each requirement id, so requirements can toggle highlighting. */
+		satisfiedCounts?: Map<string, number>;
+		isReqOn?: (id: string) => boolean;
+		ontogglereq?: (id: string) => void;
 		/** Over the diagram (the compact layout) rather than in a column of its own. */
 		floating?: boolean;
 		onprev: () => void;
@@ -71,12 +78,28 @@
 				<h3>{grp.label}</h3>
 				<ul>
 					{#each grp.items as r (r.id)}
+						{@const n = satisfiedCounts?.get(r.id) ?? 0}
+						{@const details = detailLines(r)}
 						<li class:derived={isDerived(r)}>
-							<span class="rid">{r.id}</span>
-							<span>
-								{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
-								{#if r.source}<small>Source: {r.source}</small>{/if}
-							</span>
+							{#if n && ontogglereq}
+								<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
+										{#if r.source}<small>Source: {r.source}</small>{/if}
+										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									</span>
+								</button>
+							{:else}
+								<div class="req-row">
+									<span class="rid">{r.id}</span>
+									<span class="rt">
+										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										{#if r.source}<small>Source: {r.source}</small>{/if}
+										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									</span>
+								</div>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -84,7 +107,19 @@
 		</div>
 	{:else if requirements.length}
 		<ul class="meets" aria-label="Requirements this step meets">
-			{#each requirements as r (r.id)}<li><span class="rid">{r.id}</span> {r.title}</li>{/each}
+			{#each requirements as r (r.id)}
+				{@const n = satisfiedCounts?.get(r.id) ?? 0}
+				<li>
+					{#if n && ontogglereq}
+						<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
+							<span class="rid">{r.id}</span>
+							<span class="rt">{r.title}<span class="met">→ {n}</span></span>
+						</button>
+					{:else}
+						<span class="rid">{r.id}</span> {r.title}
+					{/if}
+				</li>
+			{/each}
 		</ul>
 	{/if}
 
@@ -302,13 +337,46 @@
 		padding: 0;
 	}
 	.reqlist li {
+		padding: 1px 0;
+	}
+	.req-row,
+	.req-btn {
 		display: flex;
 		gap: 8px;
-		padding: 2px 0;
+		box-sizing: border-box;
+		width: 100%;
+		padding: 2px 4px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+		line-height: 1.4;
+	}
+	.req-btn {
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.req-btn:hover {
+		background: #fef3c7;
+	}
+	.req-btn.on {
+		background: #fde68a;
+		border-color: #b45309;
 	}
 	.reqlist small {
 		display: block;
 		color: #64748b;
+	}
+	.reqlist small.detail {
+		color: #475569;
+		margin-top: 2px;
+	}
+	.met {
+		margin-left: 6px;
+		color: #64748b;
+		font-size: 11px;
 	}
 	.rid {
 		flex: none;
