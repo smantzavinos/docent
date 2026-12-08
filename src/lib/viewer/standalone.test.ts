@@ -83,9 +83,10 @@ describe('standalone HTML helpers', () => {
 		expect(JSON.parse(dataMatch2![1])).toEqual(nextPayload);
 	});
 
-	it('keeps static/favicon.svg in sync with the embedded favicon constant', () => {
-		const normalized = readFileSync('static/favicon.svg', 'utf8').replace(/>\s+</g, '><').trim();
+	it('keeps favicon.svg and src/app.html in sync with the embedded favicon constant', () => {
+		const normalized = readFileSync('favicon.svg', 'utf8').replace(/>\s+</g, '><').trim();
 		expect(normalized).toBe(FAVICON_SVG);
+		expect(readFileSync('src/app.html', 'utf8')).toContain(`href="${FAVICON_DATA_URI}"`);
 	});
 
 	it('throws when the standalone template is missing expected markers', () => {

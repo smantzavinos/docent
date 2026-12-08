@@ -1,4 +1,4 @@
-/** Docent "Guided Route" favicon SVG (kept in sync with `static/favicon.svg`). */
+/** Docent "Guided Route" favicon SVG (kept in sync with `favicon.svg`). */
 export const FAVICON_SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
 	'<rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="#0f172a" stroke="#334155" stroke-width="1"/>' +
