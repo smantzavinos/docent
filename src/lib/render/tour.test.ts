@@ -3,6 +3,7 @@ import { check } from '../api.js';
 import { loadExample } from '../test/fixtures.js';
 import { stepFilter } from '../viewer/tour.js';
 import { buildDiagram } from './diagram.js';
+import { FAVICON_DATA_URI } from './favicon.js';
 import { pathBadge, pathMarks, staticBadgeScale, stepBounds, TOUR, viewerBadgeScale } from './tour.js';
 import { exportTour } from './tour-export.js';
 
@@ -43,6 +44,7 @@ describe('tour rendering', () => {
 		expect(ex.steps[1].svg).toContain(`TOUR · 2 / ${tour.steps.length}`);
 		expect(ex.steps[1].svg).toContain(TOUR);
 		expect(ex.html).toContain('ArrowRight');
+		expect(ex.html).toContain(`href="${FAVICON_DATA_URI}"`);
 		expect(ex.markdown).toContain('#tour=review&step=page-read');
 	});
 

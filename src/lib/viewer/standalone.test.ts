@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { FAVICON_DATA_URI, FAVICON_SVG } from '../render/favicon.js';
 import {
 	buildStandaloneHtml,
 	injectStandaloneHtml,
@@ -35,6 +37,7 @@ describe('standalone HTML helpers', () => {
 			style: 'body{margin:0}/* </style> */',
 			script: 'console.log("ok </script>");'
 		});
+		expect(template).toContain(`href="${FAVICON_DATA_URI}"`);
 		expect(template).toContain(STANDALONE_TITLE_MARKER);
 		expect(template).toContain(STANDALONE_DATA_MARKER);
 		expect(template).toContain(`id="${STANDALONE_STYLE_ID}"`);
@@ -78,6 +81,11 @@ describe('standalone HTML helpers', () => {
 		expect(styleMatch2![1]).toBe(styleMatch![1]);
 		expect(scriptMatch2![1]).toBe(scriptMatch![1]);
 		expect(JSON.parse(dataMatch2![1])).toEqual(nextPayload);
+	});
+
+	it('keeps static/favicon.svg in sync with the embedded favicon constant', () => {
+		const normalized = readFileSync('static/favicon.svg', 'utf8').replace(/>\s+</g, '><').trim();
+		expect(normalized).toBe(FAVICON_SVG);
 	});
 
 	it('throws when the standalone template is missing expected markers', () => {

@@ -1,6 +1,7 @@
 import type { Model, Profile, Tour } from '../model/types.js';
 import { stepNarration } from '../model/tours.js';
 import { narrationHtml, narrationText, stepFilter, tourHash } from '../viewer/tour.js';
+import { FAVICON_DATA_URI } from './favicon.js';
 import { renderView } from './page.js';
 
 /**
@@ -58,6 +59,7 @@ export async function exportTour(model: Model, profile: Profile, tour: Tour): Pr
 	const list = tour.steps.map((s, i) => `<li><a href="#${esc(s.id)}">${i + 1}. ${esc(s.title)}</a></li>`).join('');
 	const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}">
 <title>${esc(tour.title)}</title>
 <style>
 body{margin:0;font:14px/1.5 'Noto Sans',system-ui,sans-serif;color:#0f172a;display:flex;height:100vh}

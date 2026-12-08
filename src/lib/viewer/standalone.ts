@@ -1,3 +1,4 @@
+import { FAVICON_DATA_URI } from '../render/favicon.js';
 import { parseTourHash } from './tour.js';
 import type { ViewerExample } from './state.js';
 
@@ -79,6 +80,7 @@ export function buildStandaloneHtml(o: { style: string; script: string; payload?
 		'<head>',
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',
+		`<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}">`,
 		`<title>${title}</title>`,
 		`${open('style', ` id="${STANDALONE_STYLE_ID}"`)}${safeStyle}${close('style')}`,
 		'</head>',
