@@ -1,6 +1,6 @@
 {
   "name": "docent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Rapidly understand and communicate software design, architecture, and changes: JSON model + project profile -> interactive views, flows, tours, and SVGs.",
   "license": "MIT",
   "type": "module",
