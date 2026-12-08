@@ -41,11 +41,30 @@ export interface Model {
 	 * on every static view, listed first in the viewer, and walked as the first step of every tour.
 	 */
 	requirements?: Requirement[];
+	/**
+	 * Stage-2 implementation plan: dependency-ordered steps, non-model artifacts (migrations, config,
+	 * docs), planned tests with verification links, and optional verification gates. Optional so a
+	 * model can be reviewed for design first, then extended with an implementation plan in the same file.
+	 */
+	plan?: ImplementationPlan;
+	/**
+	 * Inline review comments anchored to any object in the model (elements, relationships, contracts,
+	 * requirements, sequences, tour steps, plan steps, tests, artifacts, or the whole model). Stored
+	 * top-level so they survive refactoring, stay cleanly separated from authored `notes[]`, and never
+	 * trigger structural design diffs.
+	 */
+	comments?: Comment[];
 }
+
+export type RequirementPersistence = 'plan' | 'durable';
 
 /**
  * One requirement the design is built on (DECISIONS 82–87). `title` is the requirement itself, as
  * one statement; the rest is context for the reviewer.
+ *
+ * `persistence` separates ephemeral plan framing (`plan`, default: out-of-scope, assumptions,
+ * temporary constraints) from canonical system/product requirements (`durable`: existing requirements
+ * referenced by this change or new/modified/retired requirements persisted into the repo's store).
  */
 export interface Requirement {
 	id: string;
@@ -62,6 +81,18 @@ export interface Requirement {
 	 * the model; the reviewer must confirm it, since nobody asked for it.
 	 */
 	origin?: 'stated' | 'derived';
+	/** `plan` (default): local to this change. `durable`: lives in or will be persisted to the repo's canonical store. */
+	persistence?: RequirementPersistence;
+	/** For durable requirements: what implementing this plan does to the canonical store (`new`, `modified`, `reused`, `removed`). */
+	change?: string;
+	/** Optional durable taxonomy (e.g. `functional`, `non-functional`, `operational`, `use-case`, `workflow`, `invariant`). */
+	category?: string;
+	/** Optional upward trace reference (e.g. parent use case id `UC-04`). */
+	parent?: string;
+	/** Optional location/identifier in the repo's canonical store (e.g. `docs/requirements/sequences/UC-04.md`). */
+	target?: string;
+	/** Optional canonical/external ID when `id` is a local shorthand. */
+	externalId?: string;
 	/** Who stated it or where it comes from (a person, a ticket, a document). */
 	source?: string;
 	/** Longer explanation: shown in the viewer and the appendix. */
@@ -69,6 +100,148 @@ export interface Requirement {
 }
 
 export type RequirementKind = 'requirement' | 'constraint' | 'out-of-scope' | 'assumption';
+
+/* ------------------------------------------------------------------ */
+/* Implementation Plan                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface ImplementationPlan {
+	/** Short summary of the rollout / sequencing strategy. */
+	summary?: string;
+	/** Dependency-ordered implementation slices. Steps with satisfied `dependsOn` can run in parallel. */
+	steps?: PlanStep[];
+	/** Changes outside the C4 model: migrations, config, CI, docs, catalog/rule/profile files. */
+	artifacts?: PlanArtifact[];
+	/** Planned verification: what each test proves, at which layer, and what it asserts. */
+	tests?: PlanTest[];
+	/** Optional verification / gate commands (per step, per plan, or full suite). */
+	gates?: PlanGate[];
+}
+
+export interface PlanStep {
+	id: string;
+	title: string;
+	summary?: string;
+	details?: string | string[];
+	/** Step ids that must complete before this step starts (forms a DAG). */
+	dependsOn?: string[];
+	/** Element ids created, modified, or removed in this step. */
+	elements?: string[];
+	/** Relationship ids created, modified, or removed in this step. */
+	relationships?: string[];
+	/** Contract ids established or changed in this step. */
+	contracts?: string[];
+	/** Non-model artifact ids touched in this step. */
+	artifacts?: string[];
+	/** Durable requirement ids persisted/updated/retired in this step. */
+	requirements?: string[];
+	/** Planned test ids written or updated in this step. */
+	tests?: string[];
+	/** Observable completion criteria for this step. */
+	doneWhen?: string[];
+}
+
+export type PlanArtifactKind =
+	| 'migration'
+	| 'config'
+	| 'docs'
+	| 'requirement-doc'
+	| 'catalog'
+	| 'rule'
+	| 'profile'
+	| 'test-infra'
+	| 'ci'
+	| 'other';
+
+export interface PlanArtifact {
+	id: string;
+	/** Path or glob relative to repository root. */
+	path: string;
+	kind?: PlanArtifactKind;
+	/** Change state from the profile (new, modified, removed, …). */
+	change?: string;
+	summary?: string;
+	details?: string | string[];
+}
+
+export type PlanTestLayer = 'unit' | 'contract' | 'integration' | 'e2e' | 'manual';
+
+export interface PlanTest {
+	id: string;
+	title: string;
+	layer?: PlanTestLayer;
+	/** Target test file or workflow spec path. */
+	spec?: string;
+	/** Change state (`new`, `modified`, `reused`, `removed`). */
+	change?: string;
+	/** Ids of requirements, scenarios, contracts, or elements this test proves. */
+	verifies?: string[];
+	/** Observable behaviors / invariants asserted and regressions caught. */
+	asserts?: string[];
+	details?: string | string[];
+}
+
+export type PlanGateScope = 'step' | 'plan' | 'full';
+
+export interface PlanGate {
+	id: string;
+	label: string;
+	command: string;
+	scope?: PlanGateScope;
+	when?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Review Comments                                                     */
+/* ------------------------------------------------------------------ */
+
+export type CommentStatus = 'open' | 'resolved';
+
+export type CommentTargetKind =
+	| 'model'
+	| 'requirement'
+	| 'scenario'
+	| 'view'
+	| 'element'
+	| 'relationship'
+	| 'contract'
+	| 'sequence'
+	| 'tour'
+	| 'planStep'
+	| 'test'
+	| 'artifact'
+	| 'gate'
+	| 'note';
+
+export interface CommentTarget {
+	kind: CommentTargetKind;
+	/** Target item id (omitted when `kind === 'model'`). */
+	id?: string;
+	/** Optional sub-target: element member (`field:x`, `part:x`, `tie:x`), contract clause, sequence step id/index, or tour step id. */
+	subId?: string;
+}
+
+export interface CommentReply {
+	id?: string;
+	author?: string;
+	createdAt?: string;
+	body: string;
+}
+
+export interface Comment {
+	id: string;
+	target: CommentTarget;
+	/** Snapshot of the target's display label captured at creation time, so resolved comments remain legible if the target is removed. */
+	targetLabel?: string;
+	status: CommentStatus;
+	body: string;
+	author?: string;
+	createdAt?: string;
+	resolvedAt?: string;
+	resolvedBy?: string;
+	resolution?: string;
+	replies?: CommentReply[];
+}
 
 export interface Sequence {
 	id: string;
@@ -151,6 +324,11 @@ export interface Tour {
 	title: string;
 	summary?: string;
 	steps: TourStep[];
+	/**
+	 * Written by the tool only: `plan` marks the tour docent synthesizes from `model.plan`.
+	 * Not part of the JSON schema.
+	 */
+	generated?: 'plan';
 }
 
 export interface TourStep {
@@ -180,10 +358,17 @@ export interface TourStep {
 	/** Ids of the requirements this step shows being met. Shown under the narration. */
 	requirements?: string[];
 	/**
-	 * Written by the tool only: `requirements` marks the step docent puts first in every tour of a
-	 * model that has requirements (DECISIONS 84). Not part of the JSON schema.
+	 * Written by the tool only: `requirements` marks the step docent puts first in every authored
+	 * tour of a model with requirements (DECISIONS 84); `plan-overview`, `plan-step`, and
+	 * `plan-ship` mark steps of the generated plan tour. Not part of the JSON schema.
 	 */
-	generated?: 'requirements';
+	generated?: 'requirements' | 'plan-overview' | 'plan-step' | 'plan-ship';
+	/** Written by the tool only: links a generated plan-tour step to its `PlanStep.id`. */
+	planStepId?: string;
+	/** Written by the tool only: 1-based execution wave number for a generated plan-tour step. */
+	planWave?: number;
+	/** Written by the tool only: true when other steps share this wave and can run in parallel. */
+	planParallel?: boolean;
 }
 
 export interface TourHighlight {
@@ -401,8 +586,32 @@ export interface Profile {
 	lifecycle: Record<string, LifecycleDef>;
 	areas: Record<string, AreaDef>;
 	views: Record<string, ViewNotation>;
+	/** Optional project-owned durable requirements conventions (categories, ID patterns, canonical store pointer). */
+	requirements?: ProfileRequirementsConfig;
 	rules?: LintRules;
 	divergenceColour?: string;
+}
+
+export interface ProfileRequirementCategory {
+	label: string;
+	/** Optional regex validated against durable requirement IDs of this category. */
+	idPattern?: string;
+}
+
+export interface ProfileRequirementsStore {
+	/** Descriptive store kind (e.g. `markdown`, `sequence-docs`, `cli`, `tracker`). */
+	kind?: string;
+	/** Canonical store location in the repository (e.g. `docs/requirements/`). */
+	location?: string;
+	/** Link or repo path to the project's requirements handling guide. */
+	docs?: string;
+	/** Short human/agent hint on how approved requirement changes are applied. */
+	applyHint?: string;
+}
+
+export interface ProfileRequirementsConfig {
+	categories?: Record<string, ProfileRequirementCategory>;
+	store?: ProfileRequirementsStore;
 }
 
 /** element = card, or titled frame when it has children in the view; library = chip inside its users. */
@@ -523,6 +732,14 @@ export interface LintRules {
 	 * names. Default warning.
 	 */
 	requirementCoverage?: Severity;
+	/** Durable requirement with a canonical mutation (new/modified/removed) missing a `target` when the profile declares a store. Default warning. */
+	durableRequirementTarget?: Severity;
+	/** Durable requirement ID not matching the profile category's `idPattern`. Default warning. */
+	requirementIdPattern?: Severity;
+	/** Changed elements, relationships, contracts, artifacts, or durable requirement mutations not assigned to any `plan.steps[]`. Default warning when steps exist. */
+	planCoverage?: Severity;
+	/** Addressed requirements, constraints, or scenarios not verified by any `plan.tests[]`. Default warning when `plan` exists. */
+	testCoverage?: Severity;
 	titleMaxChars?: number;
 	subtitleMaxChars?: number;
 	labelMaxChars?: number;

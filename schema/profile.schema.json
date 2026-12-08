@@ -399,6 +399,48 @@
 				}
 			}
 		},
+		"requirements": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"categories": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "object",
+						"required": [
+							"label"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"label": {
+								"type": "string"
+							},
+							"idPattern": {
+								"type": "string"
+							}
+						}
+					}
+				},
+				"store": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"kind": {
+							"type": "string"
+						},
+						"location": {
+							"type": "string"
+						},
+						"docs": {
+							"type": "string"
+						},
+						"applyHint": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		},
 		"rules": {
 			"type": "object",
 			"additionalProperties": false,
@@ -460,6 +502,34 @@
 					]
 				},
 				"requirementCoverage": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"durableRequirementTarget": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"requirementIdPattern": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"planCoverage": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"testCoverage": {
 					"enum": [
 						"error",
 						"warning",

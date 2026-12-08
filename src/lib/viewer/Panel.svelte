@@ -1,19 +1,36 @@
 <script lang="ts">
+	import type { Comment, CommentTarget } from '../model/types.js';
 	import type { Diagram } from '../render/diagram.js';
 	import { changeStyle, isDropped } from '../render/node.js';
+	import { stepsForItem, testsForTarget } from '../model/plan.js';
+	import CommentThread from './CommentThread.svelte';
 
 	let {
 		diagram,
 		id,
+		comments = [],
 		onselect,
+		onopenplan,
 		isReqOn,
-		ontogglereq
+		ontogglereq,
+		onaddcomment,
+		onreplycomment,
+		onresolvecomment,
+		onreopencomment,
+		ondeletecomment
 	}: {
 		diagram: Diagram;
 		id: string;
+		comments?: Comment[];
 		onselect: (id: string | undefined) => void;
+		onopenplan?: (targetId?: string) => void;
 		isReqOn?: (id: string) => boolean;
 		ontogglereq?: (id: string) => void;
+		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		onreplycomment?: (id: string, body: string, author?: string) => void;
+		onresolvecomment?: (id: string, resolution?: string) => void;
+		onreopencomment?: (id: string) => void;
+		ondeletecomment?: (id: string) => void;
 	} = $props();
 
 	const scene = $derived(diagram.scene);
@@ -36,6 +53,25 @@
 	const reqs = $derived(new Map((scene.model.requirements ?? []).map((r) => [r.id, r])));
 	const satisfies = $derived((node?.el?.satisfies ?? edge?.rel.satisfies ?? []).map((rid) => ({ id: rid, title: reqs.get(rid)?.title ?? '' })));
 	const contract = $derived(edge?.rel.contract ? scene.model.contracts?.find((c) => c.id === edge!.rel.contract) : undefined);
+	const planSteps = $derived(stepsForItem(scene.model.plan, id));
+	const relatedTests = $derived(
+		contract ? testsForTarget(scene.model.plan, contract.id) : []
+	);
+	const canComment = $derived(!!(onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment));
+	const commentTarget: CommentTarget | undefined = $derived(
+		node?.el
+			? { kind: 'element', id: node.el.id }
+			: edge
+				? { kind: 'relationship', id: edge.id }
+				: undefined
+	);
+	const commentTargetLabel = $derived(
+		node?.el
+			? node.el.title
+			: edge
+				? (edge.rel.label ?? `${title(edge.rel.from)} → ${title(edge.rel.to)}`)
+				: id
+	);
 </script>
 
 <aside class="panel">
@@ -172,6 +208,34 @@
 		</ul>
 	{/if}
 
+	{#if planSteps.length || relatedTests.length}
+		<h3>Implementation plan</h3>
+		<ul class="plan-links">
+			{#each planSteps as step (step.id)}
+				<li>
+					{#if onopenplan}
+						<button class="req-btn" onclick={() => onopenplan(step.id)}>
+							<strong>{step.id}</strong> {step.title}
+						</button>
+					{:else}
+						<strong>{step.id}</strong> {step.title}
+					{/if}
+				</li>
+			{/each}
+			{#each relatedTests as t (t.id)}
+				<li>
+					{#if onopenplan}
+						<button class="req-btn" onclick={() => onopenplan(t.id)}>
+							<strong>{t.id}</strong> [{t.layer}] {t.title}
+						</button>
+					{:else}
+						<strong>{t.id}</strong> [{t.layer}] {t.title}
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
 	{#if notes.length}
 		<h3>Notes</h3>
 		{#each notes as n (n.num)}
@@ -181,6 +245,19 @@
 				<p>{n.note.text}</p>
 			</div>
 		{/each}
+	{/if}
+
+	{#if canComment && commentTarget}
+		<CommentThread
+			target={commentTarget}
+			targetLabel={commentTargetLabel}
+			{comments}
+			onadd={onaddcomment!}
+			onreply={onreplycomment!}
+			onresolve={onresolvecomment!}
+			onreopen={onreopencomment!}
+			ondelete={ondeletecomment!}
+		/>
 	{/if}
 </aside>
 
@@ -378,5 +455,12 @@
 		font-size: 10.5px;
 		font-weight: 700;
 		margin-right: 6px;
+	}
+	.plan-links {
+		list-style: none;
+		padding-left: 0;
+	}
+	.plan-links li {
+		margin: 3px 0;
 	}
 </style>

@@ -5,12 +5,14 @@ A short reference for whoever writes a model: an agent or an engineer. It covers
 ## The loop
 
 ```bash
-docent validate plan.docent.json --strict   # schema, references, notation lint, tour coverage
-docent view plan.docent.json --tour         # local viewer, reloads on save
-docent export plan.docent.json --tour       # standalone interactive HTML (works offline over file://)
-docent tour plan.docent.json                # static review pages in ./tour/ (add --png for rasters)
-docent render plan.docent.json --all        # one SVG per view
-docent code plan.docent.json                # does every code reference resolve?
+docent validate plan.docent.json --strict       # schema, references, notation lint, tour & plan coverage
+docent view plan.docent.json --tour             # local viewer, reloads on save, auto-saves review comments
+docent export plan.docent.json --tour           # standalone interactive HTML (works offline over file://)
+docent tour plan.docent.json                    # static review pages in ./tour/ (add --png for rasters)
+docent render plan.docent.json --all            # one SVG per view (+ sequences)
+docent comments plan.docent.json                # list open inline review comments (--json, --fail-on-open)
+docent requirements plan.docent.json --changes  # list durable requirement changes for repo hooks (--json)
+docent code plan.docent.json                    # does every code reference resolve?
 ```
 
 Start with the requirements: write down what the design was asked to do before designing it (see Requirements). Then write the model, run `validate --strict` until it prints `0 error(s), 0 warning(s)`, and look at the tour yourself before handing it to a reviewer. `validate` checks that the model is well formed. It cannot tell whether the design is right or whether something was left out.
@@ -35,6 +37,8 @@ A model describes **one planned change** and the unchanged context it touches. I
 | `sequences` | Ordered data-flow sequences across containers/components, rendered as sequence diagrams and animated onto C4 views |
 | `tours` | The guided review; one tour with id `review` is expected |
 | `scenarios` | What the change must make possible, as `{ "id", "title" }`. Each must be walked by a tour step |
+| `plan` | Optional Stage-2 implementation plan: ordered/parallel `steps[]` (DAG via `dependsOn`), non-diagram `artifacts[]`, `tests[]`, and runnable `gates[]` |
+| `comments` | Inline review comments targeting any item in the model (`open` or `resolved`), persisted in the JSON file and isolated from `structure` diffs |
 
 ## Requirements
 
@@ -58,6 +62,26 @@ Requirements are the basis of the design, so a reviewer checks them before the d
 - **Write down every requirement you were given**, in the asker's terms, and keep design decisions you made yourself out of the list unless they are derived requirements the design rests on. A requirement belongs here if the design would be different without it.
 - **A tour step names the requirements it shows being met** in its own `requirements`; they are listed under its narration as "Meets". Each requirement and constraint must be named by some step (`requirement-coverage`); out-of-scope items and assumptions need not be. A model with a tour and no requirements is reported (`missing-requirements`). Both take the severity of `rules.requirementCoverage`.
 - **An element or connector can say which requirements it exists to meet** with `"satisfies": ["R1"]`. In the viewer, clicking the requirement lights them, and the details panel lists what an item meets.
+- **Plan-local vs. durable requirements.** By default a requirement is plan-local (`"persistence": "plan"`): framing for this change only (assumptions, out-of-scope, one-off constraints). Mark lasting system requirements `"persistence": "durable"` with `"change": "new" | "modified" | "reused" | "removed"`, optional `"category"`, `"parent"`, `"externalId"`, and `"target"` (the canonical file or store location to update when approved). `docent requirements <model> --changes --json|--markdown` extracts the durable delta for your repository's hooks without coupling docent to any specific tracker. Retired durable requirements (`change` style `removed`) do not require a tour step showing them met.
+
+## Implementation plan (`plan`)
+
+A model can be reviewed in two stages: agree on the design first (no `plan` key needed), then add `plan` to turn the same file into a self-contained implementation plan. Adding or editing `plan` produces `plan` diffs only — zero `structure` diffs against an approved Stage-1 design.
+
+- **`steps[]`**: execution steps forming a DAG via `dependsOn[]` (independent steps run in the same parallel wave; cycles are validation errors). Each step references existing IDs (`elements`, `relationships`, `contracts`, `artifacts`, `requirements`, `tests`) plus `doneWhen[]` acceptance checks.
+- **`artifacts[]`**: non-diagram files the plan changes (migrations, config, docs, scripts) with `id`, `path`, `kind`, `change`, and `summary`.
+- **`tests[]`**: planned verification (`id`, `title`, `layer`: `unit | integration | e2e | manual`, `spec`, `verifies[]`, `asserts[]`).
+- **`gates[]`**: verification commands (`id`, `label`, `command`, `scope`: `step | plan`, `when`).
+- When `plan` is present, lint checks `plan-coverage` (every changed element, relationship, contract, artifact, and durable requirement mutation appears in some step) and `test-coverage` (every requirement/constraint and scenario is verified by some test). Both default to `warning` and can be configured via `profile.rules`.
+- **Auto-generated Plan Tour (`#tour=plan`)**: Whenever `plan.steps` is non-empty, docent automatically synthesizes a separate **Plan tour** alongside your authored Design tour (`review`) — starting with a plan overview slide (`overview`), walking each step in `plan.steps[]` in topological wave order with cumulative earlier-wave shading, parallel-sibling outlines, a clickable Mini-DAG progress strip, hover-to-highlight tests/dependencies, and ending with a **Ship & verify** (`ship`) readiness slide. Zero duplication in JSON and exempt from design `tour-coverage`. Use `docent tour`, `docent export --tour plan`, or `docent view --tour plan`.
+
+## Inline review comments (`comments`)
+
+Reviewers can click any element, connector, requirement, sequence message, or plan item in `docent view` and post, reply to, or resolve comments. `docent view` persists changes atomically to the model's top-level `comments[]` field on localhost (`PATCH /__docent/comments`) without touching any other field.
+
+- Open comments **do not** fail `docent validate --strict`; use `docent comments <model> --fail-on-open` as an approval gate.
+- Query and update comments from the CLI or an AI agent with `docent comments <model> [--open|--resolved|--all] [--json] [--fail-on-open]` and `docent comments add|reply|resolve|reopen <model> ...`.
+- Comments have their own `comments` diff aspect and never pollute `structure` or `plan` diffs.
 
 ## Elements
 
@@ -246,6 +270,8 @@ Items are matched by **id**, so ids must not change between versions. An item is
 | `structure` | What the design is: kind, parent, change state, patterns and fit, becoming or ceasing to be bespoke, which scenarios there are, requirements (their wording, kind and origin) and what `satisfies` them, libraries, lifecycle, fields, indexes, ties and their enforcement, parts, relationship ends, kind, enforcement and contract, contract clauses, absences, proposed patterns, and risk and question notes with what they are on |
 | `text` | Titles, subtitles, labels, details, the reason an item is bespoke, a scenario's title, and the wording of notes. A plain remark is text as a whole |
 | `code` | Code references, on elements, parts and proposed patterns |
+| `plan` | Implementation plan steps, dependency order, artifacts, tests and gates |
+| `comments` | Inline review comments, replies and resolution status |
 | `presentation` | Views, tours, per-view restrictions, icons and colours |
 | `provenance` | The model's `id` and `provenance` |
 

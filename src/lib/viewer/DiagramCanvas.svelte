@@ -19,12 +19,31 @@
 		crossHighlightId?: string;
 	}
 
+	export interface PlanOverlay {
+		/** Diagram ids built in the active step. */
+		currentIds: Set<string>;
+		/** Active step label (e.g. "S2"). */
+		currentLabel?: string;
+		/** Diagram ids already built in earlier waves (id → step id). */
+		priorByItem: Map<string, string>;
+		/** Diagram ids built by parallel sibling steps in the same wave (id → step id). */
+		parallelByItem: Map<string, string>;
+		showCumulative: boolean;
+		showParallel: boolean;
+		/** Hover-highlighted diagram ids from hovering a test, dependency, or DAG node. */
+		hoverIds?: Set<string>;
+		/** Closing Ship & verify slide: all built items shown at full clarity with ✓ badges. */
+		allBuilt?: boolean;
+	}
+
 	let {
 		diagram,
 		emphasis,
 		selected,
 		path = [],
 		flowOverlay,
+		planOverlay,
+		openCommentCounts,
 		zoom = $bindable(1),
 		stage,
 		onhover,
@@ -38,6 +57,10 @@
 		path?: string[];
 		/** Active sequence animation overlay on the C4 diagram. */
 		flowOverlay?: FlowOverlay;
+		/** Active Plan Tour cumulative / parallel / hover overlay on the C4 diagram. */
+		planOverlay?: PlanOverlay;
+		/** Open review comment counts keyed by `element:<id>` / `relationship:<id>`. */
+		openCommentCounts?: Map<string, number>;
 		zoom?: number;
 		/**
 		 * The part of the viewport that no floating panel covers (the compact layout), sharing its top-left
@@ -306,6 +329,25 @@
 	};
 	const crossRect = $derived(flowOverlay?.crossHighlightId ? rectById.get(flowOverlay.crossHighlightId) : undefined);
 	const activeEdgeIds = $derived(new Set((flowOverlay?.activeFrame?.hops ?? []).map((h) => h.edgeId).filter((id): id is string => !!id)));
+
+	const effectiveOpacity = (id: string): number => {
+		const po = planOverlay;
+		if (!po) return opacityFor(em(id));
+		if (po.hoverIds?.size) {
+			if (po.hoverIds.has(id)) return 1;
+			if (po.currentIds.has(id)) return 0.72;
+			if (po.showCumulative && po.priorByItem.has(id)) return 0.35;
+			return 0.14;
+		}
+		if (po.allBuilt) {
+			return po.priorByItem.has(id) ? 1 : 0.42;
+		}
+		if (po.currentIds.has(id)) return 1;
+		if (po.showCumulative && po.priorByItem.has(id)) return 0.68;
+		if (po.showParallel && po.parallelByItem.has(id)) return 0.62;
+		return opacityFor(em(id));
+	};
+	const planBadgeScale = $derived(Math.min(1.35, badgeScale));
 </script>
 
 <div
@@ -348,12 +390,28 @@
 		{/key}
 		<g class="edges">
 			{#each diagram.edges as e (e.id)}
-				<DiagramEdge edge={e} emphasis={em(e.id)} selected={selected === e.id} {onhover} {onselect} />
+				<DiagramEdge
+					edge={e}
+					emphasis={em(e.id)}
+					opacityOverride={planOverlay ? effectiveOpacity(e.id) : undefined}
+					selected={selected === e.id}
+					commentCount={openCommentCounts?.get(`relationship:${e.id}`) ?? 0}
+					{onhover}
+					{onselect}
+				/>
 			{/each}
 		</g>
 		<g class="nodes">
 			{#each diagram.nodes as n (n.id)}
-				<DiagramNode item={n} emphasis={em(n.id)} selected={selected === n.id} {onhover} {onselect} />
+				<DiagramNode
+					item={n}
+					emphasis={em(n.id)}
+					opacityOverride={planOverlay ? effectiveOpacity(n.id) : undefined}
+					selected={selected === n.id}
+					commentCount={openCommentCounts?.get(`element:${n.id}`) ?? 0}
+					{onhover}
+					{onselect}
+				/>
 			{/each}
 		</g>
 		<g class="labels">
@@ -361,7 +419,7 @@
 				{#if e.label}
 					<g
 						class="label"
-						style:opacity={opacityFor(em(e.id))}
+						style:opacity={effectiveOpacity(e.id)}
 						role="button"
 						tabindex="-1"
 						onpointerenter={() => onhover(e.id)}
@@ -379,7 +437,7 @@
 		</g>
 		<g class="discs" pointer-events="none">
 			{#each diagram.discs as d (d.on)}
-				<g style:opacity={opacityFor(em(d.on))}>{@html d.svg}</g>
+				<g style:opacity={effectiveOpacity(d.on)}>{@html d.svg}</g>
 			{/each}
 		</g>
 		{#key pathKey}
@@ -394,6 +452,90 @@
 				{/each}
 			</g>
 		{/key}
+
+		{#if planOverlay}
+			<g class="plan-overlay" pointer-events="none">
+				<!-- Earlier waves (already built): soft emerald edge glow + ✓ step pills on nodes -->
+				{#if planOverlay.showCumulative || planOverlay.allBuilt}
+					{#each diagram.edges as e (e.id)}
+						{#if planOverlay.priorByItem.has(e.id)}
+							<path d={edgePathD(e)} fill="none" stroke="#10b981" stroke-opacity="0.24" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+						{/if}
+					{/each}
+					{#each diagram.nodes as n (n.id)}
+						{@const priorStep = planOverlay.priorByItem.get(n.id)}
+						{#if priorStep}
+							{@const r = n.rect}
+							{@const lbl = `✓ ${priorStep}`}
+							{@const pw = Math.max(28, lbl.length * 6.2 + 10)}
+							<rect x={r.x - 3} y={r.y - 3} width={r.width + 6} height={r.height + 6} rx="6" fill="none" stroke="#10b981" stroke-opacity="0.65" stroke-width="1.8" />
+							<g transform={`translate(${r.x + 2}, ${r.y - 4}) scale(${planBadgeScale})`}>
+								<rect x="0" y="-9" width={pw} height="17" rx="8.5" fill="#ecfdf5" stroke="#10b981" stroke-width="1.3" />
+								<text x={pw / 2} y="3" text-anchor="middle" font-size="9.5" font-weight="700" fill="#047857">{lbl}</text>
+							</g>
+						{/if}
+					{/each}
+				{/if}
+
+				<!-- Parallel sibling steps in the same wave: dashed indigo outline + ∥ step pills -->
+				{#if planOverlay.showParallel && !planOverlay.allBuilt}
+					{#each diagram.edges as e (e.id)}
+						{#if planOverlay.parallelByItem.has(e.id)}
+							<path d={edgePathD(e)} fill="none" stroke="#6366f1" stroke-opacity="0.34" stroke-width="6" stroke-dasharray="7 5" stroke-linejoin="round" stroke-linecap="round" />
+						{/if}
+					{/each}
+					{#each diagram.nodes as n (n.id)}
+						{@const parStep = planOverlay.parallelByItem.get(n.id)}
+						{#if parStep}
+							{@const r = n.rect}
+							{@const lbl = `∥ ${parStep}`}
+							{@const pw = Math.max(28, lbl.length * 6.2 + 10)}
+							<rect x={r.x - 3.5} y={r.y - 3.5} width={r.width + 7} height={r.height + 7} rx="6" fill="none" stroke="#6366f1" stroke-dasharray="5 3" stroke-width="2" />
+							<g transform={`translate(${r.x + 2}, ${r.y - 4}) scale(${planBadgeScale})`}>
+								<rect x="0" y="-9" width={pw} height="17" rx="8.5" fill="#eef2ff" stroke="#6366f1" stroke-width="1.3" />
+								<text x={pw / 2} y="3" text-anchor="middle" font-size="9.5" font-weight="700" fill="#4338ca">{lbl}</text>
+							</g>
+						{/if}
+					{/each}
+				{/if}
+
+				<!-- Current step (building now): crisp teal edge glow + teal node halo & pill -->
+				{#if planOverlay.currentIds.size && !planOverlay.allBuilt}
+					{#each diagram.edges as e (e.id)}
+						{#if planOverlay.currentIds.has(e.id)}
+							<path d={edgePathD(e)} fill="none" stroke="#0f766e" stroke-opacity="0.28" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+						{/if}
+					{/each}
+					{#each diagram.nodes as n (n.id)}
+						{#if planOverlay.currentIds.has(n.id)}
+							{@const r = n.rect}
+							{@const lbl = planOverlay.currentLabel ?? 'Now'}
+							{@const pw = Math.max(24, lbl.length * 6.5 + 10)}
+							<rect x={r.x - 4} y={r.y - 4} width={r.width + 8} height={r.height + 8} rx="6" fill="none" stroke="#0f766e" stroke-width="2.4" />
+							<g transform={`translate(${r.x + 2}, ${r.y - 4}) scale(${planBadgeScale})`}>
+								<rect x="0" y="-9" width={pw} height="17" rx="8.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.3" />
+								<text x={pw / 2} y="3" text-anchor="middle" font-size="9.5" font-weight="700" fill="#ffffff">{lbl}</text>
+							</g>
+						{/if}
+					{/each}
+				{/if}
+
+				<!-- Hover preview from TourCard (hovering a test, dependency, or mini-DAG node) -->
+				{#if planOverlay.hoverIds?.size}
+					{#each diagram.edges as e (e.id)}
+						{#if planOverlay.hoverIds.has(e.id)}
+							<path d={edgePathD(e)} fill="none" stroke="#2563eb" stroke-opacity="0.45" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+						{/if}
+					{/each}
+					{#each diagram.nodes as n (n.id)}
+						{#if planOverlay.hoverIds.has(n.id)}
+							{@const r = n.rect}
+							<rect x={r.x - 6} y={r.y - 6} width={r.width + 12} height={r.height + 12} rx="7" fill="none" stroke="#2563eb" stroke-width="3" />
+						{/if}
+					{/each}
+				{/if}
+			</g>
+		{/if}
 
 		{#if flowOverlay}
 			<g class="flow-overlay" pointer-events="none">

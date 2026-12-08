@@ -1,5 +1,6 @@
 import type { Element, Model, Profile, Scenario, Tour, TourPathEntry, TourStep, View } from './types.js';
 import { viewMembers, viewRelationships } from './view.js';
+import { PLAN_TOUR_ID, planOverviewMarkdown, planShipMarkdown, planStepMarkdown } from './plan-tour.js';
 import { REQUIREMENTS_STEP_ID, requirementsMarkdown, stepRequirements, unaddressedRequirements } from './requirements.js';
 
 /**
@@ -200,10 +201,13 @@ export function stepScenarios(model: Pick<Model, 'scenarios'>, step: Pick<TourSt
  * (markdown). The generated requirements step lists every requirement instead.
  */
 export function stepNarration(
-	model: Pick<Model, 'scenarios' | 'requirements'>,
-	step: Pick<TourStep, 'body' | 'scenarios' | 'requirements' | 'generated'>
+	model: Pick<Model, 'scenarios' | 'requirements'> & Partial<Pick<Model, 'plan' | 'comments'>>,
+	step: Pick<TourStep, 'body' | 'scenarios' | 'requirements' | 'generated' | 'planStepId' | 'planWave' | 'planParallel'>
 ): string | undefined {
 	if (step.generated === 'requirements') return requirementsMarkdown(model.requirements ?? []);
+	if (step.generated === 'plan-overview') return planOverviewMarkdown(model) || undefined;
+	if (step.generated === 'plan-step') return planStepMarkdown(model, step) || undefined;
+	if (step.generated === 'plan-ship') return planShipMarkdown(model) || undefined;
 	const lines = [step.body];
 	const met = stepRequirements(model, step);
 	if (met.length) lines.push(`Meets: ${met.map((r) => `**${r.id}**${r.title ? ` ${r.title}` : ''}`).join(' · ')}`);
@@ -276,7 +280,7 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 	const requirements = new Set((model.requirements ?? []).map((r) => r.id));
 	const elements = new Map(model.elements.map((e) => [e.id, e]));
 	const rels = new Map((model.relationships ?? []).map((r) => [r.id, r]));
-	const notes = new Set((model.notes ?? []).map((n, i) => noteKey(model, i)));
+	const notes = new Set((model.notes ?? []).map((_n, i) => noteKey(model, i)));
 	const patterns = new Set([...Object.keys(profile.patterns), ...(model.proposedPatterns ?? []).map((p) => p.id)]);
 	const index = new Map(model.views.map((v) => [v.id, indexView(model, profile, v)]));
 	const ancestors = (id: string): Set<string> => {
@@ -294,6 +298,8 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 	for (const t of tours) {
 		if (tourIds.has(t.id)) err('duplicate-id', `tour id "${t.id}" is not unique`, `tour:${t.id}`);
 		tourIds.add(t.id);
+		if (t.id === PLAN_TOUR_ID && model.plan?.steps?.length)
+			warn('reserved-tour-id', `tour id "${PLAN_TOUR_ID}" overrides the auto-generated plan tour for model.plan`, `tour:${t.id}`);
 		const stepIds = new Set<string>();
 		for (const s of t.steps) {
 			const at = `tour:${t.id}/${s.id}`;
@@ -360,7 +366,7 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 		warn('scenario-coverage', `scenario "${s.title}" (${s.id}) is walked by no tour step — name it in the "scenarios" of the steps that show it`, `scenario:${s.id}`);
 	if (tours.length && !model.requirements?.length)
 		warn('missing-requirements', `the model has a tour but no requirements — list what the design was asked to do in "requirements", so the reviewer can check them before the design`, 'requirements');
-	for (const r of unaddressedRequirements(model))
+	for (const r of unaddressedRequirements(model, profile))
 		warn('requirement-coverage', `requirement "${r.title}" (${r.id}) is met by no tour step — name it in the "requirements" of the steps that show how the design meets it`, `requirement:${r.id}`);
 	return out;
 }

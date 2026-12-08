@@ -12,9 +12,30 @@ import { renderView } from '../render/page.js';
 import { renderSequence } from '../render/sequence.js';
 import { exportTour } from '../render/tour-export.js';
 import { tourCoverage } from '../model/tours.js';
-import { isDerived, reviewTours, unaddressedRequirements } from '../model/requirements.js';
+import {
+	buildRequirementsManifest,
+	durableMutations,
+	durableRequirements,
+	formatRequirementsManifestMarkdown,
+	isDerived,
+	reviewTours,
+	unaddressedRequirements
+} from '../model/requirements.js';
+import { approvedChangeTargets, computePlanWaves } from '../model/plan.js';
+import {
+	addComment,
+	commentTargetKey,
+	formatCommentsMarkdown,
+	openComments,
+	parseCommentTarget,
+	reopenComment,
+	replyToComment,
+	resolveComment,
+	resolveCommentTarget,
+	resolvedComments
+} from '../model/comments.js';
 import type { ViewerInitialData } from '../viewer/standalone.js';
-import { packageRoot, serveViewer } from './serve.js';
+import { checkCommentsPayload, packageRoot, serveViewer, writeModelComments } from './serve.js';
 import { renderStandaloneHtml } from './standalone.js';
 
 const USAGE = `docent — understand and communicate software design, architecture, and changes
@@ -29,6 +50,12 @@ Usage:
   docent code     <profile.json> [--base commit] [--head commit] [--root dir] [--json]
   docent diff     <old.json> <new.json> [--only aspects] [--json] [--out review.json] [--profile p.json]
   docent diff     <model.json> --base commit [--only aspects] [--json] [--out review.json] [--profile p.json]
+  docent comments <model.json> [--profile p.json] [--open | --resolved | --all] [--target key] [--json] [--fail-on-open]
+  docent comments add <model.json> --target <kind[:id[:subId]]> --body <text> [--author name]
+  docent comments reply <model.json> <commentId> --body <text> [--author name]
+  docent comments resolve <model.json> <commentId> [--resolution text] [--by name]
+  docent comments reopen <model.json> <commentId>
+  docent requirements <model.json> [--profile p.json] [--durable | --plan | --changes] [--json | --markdown]
   docent profile  [profile.json]
   docent guide
   docent schema   [model | profile]
@@ -57,11 +84,19 @@ code      Finds the code each element's "code" references name (path, path#Name,
           changed lines.
 diff      Compares two versions of a model, item by item, matched by id. The earlier version is a
           file, or with --base the same file at that commit. Every difference has an aspect:
-          structure, text, code, presentation or provenance; --only keeps the ones listed
-          (comma-separated). --json prints the full comparison. --out writes a review model: the
+          structure, text, code, plan, comments, presentation or provenance; --only keeps the ones
+          listed (comma-separated). --json prints the full comparison. --out writes a review model: the
           later version with one generated tour that walks what differs (open it with
           "docent view <review.json> --tour", or export it with "docent tour"). Exit 1 only when a
           version cannot be read.
+comments  Lists, queries, or updates inline review comments stored in a model. Defaults to open
+          comments as Markdown (use --resolved, --all, --target <key>, --json). --fail-on-open
+          exits 1 when any open comment remains. Subcommands add, reply, resolve, and reopen update
+          only the model's top-level "comments" field atomically.
+requirements
+          Lists requirements separated into durable canonical changes, durable references, and
+          plan-local framing. Filters: --durable, --plan, --changes. Output: --markdown (default)
+          or --json (includes profile store metadata and approved non-code file targets).
 profile   Prints a profile as docent reads it, as JSON: the file with the default profile merged in
           when it extends it, or the default profile when no file is given. Exit 1 on errors.
 guide     Prints the authoring reference: how to write a model, with one complete example.
@@ -71,28 +106,49 @@ Profile:  --profile wins; else the model's "profile" path (relative to the model
 interface Args {
 	cmd?: string;
 	file?: string;
-	/** A second file (diff). */
+	/** A second positional arg (diff file, or commentId / file for comment subcommands). */
 	other?: string;
+	/** A third positional arg (commentId for `docent comments reply|resolve|reopen <model> <id>`). */
+	third?: string;
 	flags: Map<string, string | true>;
 }
 
 function parse(argv: string[]): Args {
 	const flags = new Map<string, string | true>();
 	const pos: string[] = [];
+	const valueFlags = [
+		'profile',
+		'view',
+		'sequence',
+		'flow',
+		'out',
+		'density',
+		'step',
+		'port',
+		'base',
+		'head',
+		'root',
+		'only',
+		'target',
+		'body',
+		'author',
+		'resolution',
+		'by'
+	];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
 		if (a.startsWith('--')) {
 			const key = a.slice(2);
 			const next = argv[i + 1];
 			// --tour may stand alone (view: start the first tour)
-			const takes = ['profile', 'view', 'sequence', 'flow', 'out', 'density', 'step', 'port', 'base', 'head', 'root', 'only'].includes(key) || (key === 'tour' && !next?.startsWith('--') && !/\.json$/i.test(next ?? ''));
+			const takes = valueFlags.includes(key) || (key === 'tour' && !next?.startsWith('--') && !/\.json$/i.test(next ?? ''));
 			if (takes && next !== undefined) {
 				flags.set(key, next);
 				i++;
 			} else flags.set(key, true);
 		} else pos.push(a);
 	}
-	return { cmd: pos[0], file: pos[1], other: pos[2], flags };
+	return { cmd: pos[0], file: pos[1], other: pos[2], third: pos[3], flags };
 }
 
 type ParsedJson = Record<string, unknown> | unknown[] | string | number | boolean | null;
@@ -173,7 +229,7 @@ function info(cmd: string | undefined, arg: string | undefined, flags: Map<strin
 }
 
 async function main(argv: string[]): Promise<number> {
-	const { cmd, file, other, flags } = parse(argv);
+	const { cmd, file, other, third, flags } = parse(argv);
 	const done = info(cmd, file, flags);
 	if (done !== undefined) return done;
 	if (!cmd || flags.has('help') || cmd === 'help') {
@@ -185,6 +241,8 @@ async function main(argv: string[]): Promise<number> {
 		return 1;
 	}
 	if (cmd === 'diff') return diff(file, other, flags);
+	if (cmd === 'comments') return commentsCmd(file, other, third, flags);
+	if (cmd === 'requirements') return requirementsCmd(file, flags);
 	if (cmd === 'code' && isProfileFile(readJson(file))) return patternCode(file, flags);
 	const { modelJson, profileJson } = load(file, flags.get('profile'));
 	const result = check(modelJson, profileJson);
@@ -194,6 +252,26 @@ async function main(argv: string[]): Promise<number> {
 
 	if (cmd === 'validate' || cmd === 'lint') {
 		console.error(`${file}: ${errors} error(s), ${warns} warning(s)`);
+		if (result.model && result.profile) {
+			const reqs = result.model.requirements ?? [];
+			const durable = durableRequirements(reqs);
+			if (durable.length) {
+				const muts = durableMutations(reqs, result.profile);
+				console.error(`requirements: ${durable.length} durable (${muts.length} change(s)), ${reqs.length - durable.length} plan-local`);
+			}
+			if (result.model.plan) {
+				const p = result.model.plan;
+				const { waves } = computePlanWaves(p.steps ?? []);
+				console.error(
+					`plan: ${p.steps?.length ?? 0} step(s) in ${waves.length} wave(s), ${p.artifacts?.length ?? 0} artifact(s), ${p.tests?.length ?? 0} test(s), ${p.gates?.length ?? 0} gate(s)`
+				);
+			}
+			const allComments = result.model.comments ?? [];
+			if (allComments.length) {
+				const open = openComments(allComments).length;
+				console.error(`comments: ${open} open, ${allComments.length - open} resolved`);
+			}
+		}
 		return errors || (flags.has('strict') && warns) ? 1 : 0;
 	}
 	if (cmd === 'tour') return writeTours(file, result, flags);
@@ -470,6 +548,159 @@ function diff(first: string, second: string | undefined, flags: Map<string, stri
 	return 0;
 }
 
+function commentsCmd(first: string, second: string | undefined, third: string | undefined, flags: Map<string, string | true>): number {
+	const str = (k: string) => (typeof flags.get(k) === 'string' ? (flags.get(k) as string) : undefined);
+	const subcmds = new Set(['add', 'reply', 'resolve', 'reopen']);
+	if (subcmds.has(first)) {
+		if (!second) {
+			console.error(`docent comments ${first}: missing <model.json>`);
+			return 1;
+		}
+		const { modelJson, profileJson } = load(second, flags.get('profile'));
+		const result = check(modelJson, profileJson);
+		const model = (result.model ?? modelJson) as Model;
+		const existing = model.comments ?? [];
+
+		if (first === 'add') {
+			const targetSpec = str('target');
+			const body = str('body');
+			if (!targetSpec || !body) {
+				console.error('docent comments add requires --target <kind[:id[:subId]]> and --body <text>');
+				return 1;
+			}
+			const parsed = parseCommentTarget(targetSpec);
+			if ('error' in parsed) {
+				console.error(parsed.error);
+				return 1;
+			}
+			const resolved = resolveCommentTarget(model, parsed);
+			if (!resolved.exists) console.error(`warning: target "${targetSpec}" was not found in ${second}`);
+			const { comments, created } = addComment(existing, {
+				target: parsed,
+				targetLabel: resolved.label,
+				body,
+				author: str('author')
+			});
+			const invalid = checkCommentsPayload(comments);
+			if (invalid) {
+				console.error(invalid);
+				return 1;
+			}
+			writeModelComments(second, comments);
+			console.log(`added comment ${created.id} on ${commentTargetKey(created.target)}`);
+			return 0;
+		}
+
+		if (!third) {
+			console.error(`docent comments ${first} requires <commentId>`);
+			return 1;
+		}
+		if (!existing.some((c) => c.id === third)) {
+			console.error(`${second}: comment "${third}" not found`);
+			return 1;
+		}
+		let next = existing;
+		if (first === 'reply') {
+			const body = str('body');
+			if (!body) {
+				console.error('docent comments reply requires --body <text>');
+				return 1;
+			}
+			next = replyToComment(existing, third, { body, author: str('author') });
+		} else if (first === 'resolve') {
+			next = resolveComment(existing, third, { resolution: str('resolution'), by: str('by') });
+		} else if (first === 'reopen') {
+			next = reopenComment(existing, third);
+		}
+		const invalid = checkCommentsPayload(next);
+		if (invalid) {
+			console.error(invalid);
+			return 1;
+		}
+		writeModelComments(second, next);
+		console.log(`${first === 'reply' ? 'replied to' : first === 'resolve' ? 'resolved' : 'reopened'} comment ${third}`);
+		return 0;
+	}
+
+	const { modelJson, profileJson } = load(first, flags.get('profile'));
+	const result = check(modelJson, profileJson);
+	const errors = result.diagnostics.filter((d) => d.severity === 'error');
+	if (errors.length || !result.model) {
+		printDiagnostics(first, errors);
+		console.error(`${first}: cannot read comments (${errors.length} error(s))`);
+		return 1;
+	}
+	const model = result.model;
+	const all = model.comments ?? [];
+	const open = openComments(all);
+	const resolved = resolvedComments(all);
+	let selected = flags.has('all') ? all : flags.has('resolved') ? resolved : open;
+	const targetFilter = str('target');
+	if (targetFilter) {
+		selected = selected.filter((c) => {
+			const k = commentTargetKey(c.target);
+			return k === targetFilter || k.startsWith(`${targetFilter}:`);
+		});
+	}
+
+	if (flags.has('json')) {
+		process.stdout.write(
+			JSON.stringify(
+				{
+					model: first,
+					total: all.length,
+					open: open.length,
+					resolved: resolved.length,
+					comments: selected.map((c) => ({ ...c, resolvedTarget: resolveCommentTarget(model, c.target) }))
+				},
+				null,
+				'\t'
+			) + '\n'
+		);
+	} else {
+		process.stdout.write(formatCommentsMarkdown(model, selected));
+	}
+	return flags.has('fail-on-open') && open.length > 0 ? 1 : 0;
+}
+
+function requirementsCmd(file: string, flags: Map<string, string | true>): number {
+	const { modelJson, profileJson } = load(file, flags.get('profile'));
+	const result = check(modelJson, profileJson);
+	const errors = result.diagnostics.filter((d) => d.severity === 'error');
+	if (errors.length || !result.model || !result.profile) {
+		printDiagnostics(file, errors);
+		console.error(`${file}: cannot list requirements (${errors.length} error(s))`);
+		return 1;
+	}
+	const model = result.model;
+	const profile = result.profile;
+	const manifest = buildRequirementsManifest(model, profile);
+	const filter: 'all' | 'durable' | 'plan' | 'changes' = flags.has('changes')
+		? 'changes'
+		: flags.has('durable')
+			? 'durable'
+			: flags.has('plan')
+				? 'plan'
+				: 'all';
+
+	if (flags.has('json')) {
+		const payload = {
+			model: file,
+			store: manifest.store,
+			durableChanges: filter === 'plan' ? [] : manifest.durableChanges,
+			durableByTarget: filter === 'plan' ? [] : manifest.durableByTarget,
+			durableReferenced: filter === 'plan' || filter === 'changes' ? [] : manifest.durableReferenced,
+			planScoped: filter === 'durable' || filter === 'changes' ? [] : manifest.planScoped,
+			approvedTargets: approvedChangeTargets(model, profile)
+		};
+		process.stdout.write(JSON.stringify(payload, null, '\t') + '\n');
+		return 0;
+	}
+
+	process.stdout.write(formatRequirementsManifestMarkdown(manifest, { filter, profile }));
+	return 0;
+}
+
 function toPng(svgFile: string, flags: Map<string, string | true>): void {
 	const png = svgFile.replace(/\.svg$/, '') + '.png';
 	const density = typeof flags.get('density') === 'string' ? (flags.get('density') as string) : '110';
@@ -488,34 +719,40 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 	}
 	const model = result.model;
 	const wanted = flags.get('tour');
-	const tours = (model.tours ?? []).filter((t) => typeof wanted !== 'string' || t.id === wanted);
+	const allReviewed = reviewTours(model, result.profile);
+	const tours = allReviewed.filter((t) => typeof wanted !== 'string' || t.id === wanted);
 	if (!tours.length) {
 		console.error(`${file}: no ${typeof wanted === 'string' ? `tour "${wanted}"` : 'tours'} in the model`);
 		return 1;
 	}
 	let uncovered = 0;
 	for (const tour of tours) {
-		const cov = tourCoverage(model, result.profile, tour);
+		if (tour.generated === 'plan') {
+			const { waves } = computePlanWaves(model.plan?.steps ?? []);
+			console.error(`plan tour ("${tour.id}"): ${model.plan?.steps?.length ?? 0} step(s) in ${waves.length} wave(s)`);
+			continue;
+		}
+		const authored = (model.tours ?? []).find((t) => t.id === tour.id) ?? tour;
+		const cov = tourCoverage(model, result.profile, authored);
 		uncovered += cov.uncovered.length;
 		console.error(`coverage (tour "${tour.id}"): ${cov.items.length - cov.uncovered.length}/${cov.items.length} review items pointed at${cov.uncovered.length ? ` — uncovered: ${cov.uncovered.map((u) => u.id).join(', ')}` : ''}`);
 	}
 	const reqs = model.requirements ?? [];
-	if (reqs.length) {
+	if (reqs.length && tours.some((t) => t.generated !== 'plan')) {
 		const derived = reqs.filter(isDerived).length;
-		const unmet = unaddressedRequirements(model);
+		const unmet = unaddressedRequirements(model, result.profile);
 		console.error(
 			`requirements: ${reqs.length} (${derived} derived), shown first in each tour${unmet.length ? ` — met by no step: ${unmet.map((r) => r.id).join(', ')}` : ''}`
 		);
 		if ((result.profile.rules?.requirementCoverage ?? 'warning') !== 'off') uncovered += unmet.length;
 	}
-	const reviewed = new Map(reviewTours(model).map((t) => [t.id, t]));
 	const outFlag = flags.get('out');
 	const root = typeof outFlag === 'string' ? resolve(outFlag) : resolve(dirname(file), 'tour');
 	for (const tour of tours) {
 		const dir = tours.length > 1 ? resolve(root, tour.id) : root;
 		mkdirSync(dir, { recursive: true });
 		for (const f of readdirSync(dir)) if (/^\d{2}-.*\.(svg|png)$/.test(f)) rmSync(resolve(dir, f));
-		const ex = await exportTour(model, result.profile, reviewed.get(tour.id) ?? tour);
+		const ex = await exportTour(model, result.profile, tour);
 		for (const s of ex.steps) {
 			const out = resolve(dir, s.file);
 			writeFileSync(out, s.svg);
@@ -568,14 +805,15 @@ function exportHtml(
 		console.error(`${file}: unknown flow "${flow}"`);
 		return 1;
 	}
+	const availableTours = reviewTours(model, result.profile);
 	let tour = str('tour');
 	if (tour) {
-		if (!model.tours?.some((t) => t.id === tour)) {
+		if (!availableTours.some((t) => t.id === tour)) {
 			console.error(`${file}: unknown tour "${tour}"`);
 			return 1;
 		}
 	} else if (flags.has('tour') || step) {
-		tour = model.tours?.[0]?.id;
+		tour = availableTours[0]?.id;
 		if (!tour) {
 			if (step) {
 				console.error(`${file}: model has no tours (for --step "${step}")`);
@@ -585,7 +823,7 @@ function exportHtml(
 		}
 	}
 	if (step && tour) {
-		const t = reviewTours(model).find((x) => x.id === tour);
+		const t = availableTours.find((x) => x.id === tour);
 		if (!t?.steps.some((s) => s.id === step)) {
 			console.error(`${file}: unknown step "${step}" in tour "${tour}"`);
 			return 1;

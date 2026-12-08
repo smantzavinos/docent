@@ -26,8 +26,8 @@ See [`docs/VISUAL_SPEC.md`](docs/VISUAL_SPEC.md) for the notation, [`docs/AUTHOR
 | Lint | Notation rules, such as "every connector states its enforcement", plus tour and scenario coverage |
 | Layout | Automatic layout (elkjs now; TALA adapter and pins later), with manual adjustments kept in a sidecar layout file |
 | Renderer | Svelte components, standalone SVG export, and self-contained offline HTML export |
-| Viewer | An offline SvelteKit app: open a model, step through guided tours, animate sequences over views, filter, and export |
-| CLI | `validate`, `render`, `export`, `tour`, `view`, `code`, `diff`, `profile`, `guide`, `schema` |
+| Viewer | An offline SvelteKit app: open a model, step through guided tours, animate sequences over views, inspect the implementation plan, leave/resolve inline review comments, filter, and export |
+| CLI | `validate`, `render`, `export`, `tour`, `view`, `comments`, `requirements`, `code`, `diff`, `profile`, `guide`, `schema` |
 | Code references | An element names the code it stands for; `docent code` resolves the names by parsing and reports what changed since a commit |
 
 Editing the model itself in the viewer comes later.
@@ -61,6 +61,8 @@ pnpm docent code <model> --base <commit>   # resolve the model's code references
 pnpm docent code <profile>                 # do the reference implementations its patterns name resolve?
 pnpm docent profile <profile>              # the profile as docent reads it, default merged in (no file: the default)
 pnpm docent diff <old> <new> --only structure   # what differs between two versions of a model, by id (--json; --base <commit>; --out review.json for a tour of the differences)
+pnpm docent comments <model>               # list open inline review comments (--resolved, --all, --json, --fail-on-open; add|reply|resolve|reopen)
+pnpm docent requirements <model> --changes # export durable requirement delta & approved file targets for repo hooks (--durable, --plan, --json)
 pnpm dev               # demo page with the example diagrams; /viewer is the interactive viewer
 pnpm build             # static site in build/ (open build/viewer/index.html via any static server; works offline)
 pnpm check && pnpm test
@@ -70,7 +72,11 @@ pnpm check && pnpm test
 
 `/viewer` opens a model (and optionally its profile) from a file picker or drag-and-drop, or one of the bundled examples. Ctrl/Cmd + wheel zooms around the cursor; a plain wheel pans. Drag to pan freely at any zoom, including beyond the diagram edges; dragging continues outside the canvas until release. **Fit** centres the whole diagram with a margin. Click a card or connector for its details, pattern (with catalog reference), libraries, fields, contract, enforcement and notes. Hover shows its neighbourhood. Click key rows to highlight a pattern, connector style or change state; **Only changes** hides reused context. **Export SVG** writes the same page as the CLI, and **Export HTML** downloads a self-contained interactive HTML file with the model, profile and viewer embedded (works offline over `file://`). Deep links: `?example=versioned-wiring&view=engineering&select=rewire&highlight=pattern:api/tenant-query&only=changes`.
 
-**Requirements.** A model's `requirements` sit at the top of the left column, above the review focus, grouped by kind, with derived ones tagged **DERIVED · CONFIRM**. Clicking one that elements or connectors `satisfy` lights them (deep link `?highlight=requirement:R1`), and the details panel lists the requirements an item meets. Every tour starts with a generated **Requirements** step (`#tour=review&step=requirements`), and each later step lists the requirements it meets.
+**Requirements.** A model's `requirements` sit at the top of the left column, above the review focus, separating durable canonical changes, existing durable references, and plan-local framing, with derived ones tagged **DERIVED · CONFIRM**. Clicking one that elements or connectors `satisfy` lights them (deep link `?highlight=requirement:R1`), and the details panel lists the requirements an item meets. Every tour starts with a generated **Requirements** step (`#tour=review&step=requirements`), and each later step lists the requirements it meets. Use `docent requirements <model> --changes --json` to feed durable requirement changes into your repository's own hooks.
+
+**Implementation plan (`Plan` tab & auto-generated Plan tour).** A model can optionally carry a Stage-2 `plan` with execution steps (`dependsOn[]` grouped into parallel waves), non-diagram `artifacts[]`, verification `tests[]`, and runnable `gates[]`. When present, a **Plan** tab appears beside the view and sequence tabs, and docent automatically synthesizes a separate **Plan tour** (`#tour=plan`) alongside the **Design tour** (`#tour=review`) that walks each execution wave right over the C4 diagram with one-click switching between both tours. Adding or editing `plan` produces `plan` diffs only — zero `structure` diffs against an agreed Stage-1 design.
+
+**Inline review comments.** Click any element, connector, requirement, sequence message, or plan item to view, add, reply to, or resolve comments directly in the viewer, or open the **💬 Comments** drawer to see and jump to every thread across the model. Under `docent view`, edits auto-save atomically to the model's top-level `comments[]` field on disk (`PATCH /__docent/comments`); in standalone HTML mode, drafts persist locally with **Copy open (MD)** and **Download JSON**. Use `docent comments <model> [--fail-on-open]` and `docent comments add|reply|resolve|reopen` for AI-assisted review loops.
 
 **Tours.** When the model has `tours`, a **▶ Tour** button appears. The step card replaces the notes column (step n / N, narration, the step's notes, Prev/Next, the step list), ←/→ step and Esc exits. The camera glides to the step and path connectors are numbered in order. Click around freely: the card offers **Back to this step**. Deep link: `?example=versioned-wiring#tour=review&step=write-path`. The same tour exports as static pages with `docent tour` (see `examples/*/tour/`).
 

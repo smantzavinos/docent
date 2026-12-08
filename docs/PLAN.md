@@ -1,6 +1,6 @@
 # docent — Plan
 
-**Status:** phase 2 built (M1, M2, M4; M3 automatic only; M5 viewing only) · **Date:** 2026-10-21
+**Status:** phase 3+ built; self-contained plans (implementation order, durable requirements, inline review comments) tracked in [`PLAN_SELF_CONTAINED.md`](PLAN_SELF_CONTAINED.md) · **Date:** 2026-12-08
 
 ## Goal
 

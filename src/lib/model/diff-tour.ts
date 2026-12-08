@@ -1,5 +1,5 @@
 import { describeField, noteKeys, showValue, type Difference, type ModelDiff } from './diff.js';
-import type { Absence, Contract, Element, Model, Note, PatternDef, Profile, Relationship, Requirement, Scenario, Sequence, Tour, TourStep } from './types.js';
+import type { Absence, Contract, Element, Model, Note, PatternDef, PlanArtifact, PlanGate, PlanStep, PlanTest, Profile, Relationship, Requirement, Scenario, Sequence, Tour, TourStep } from './types.js';
 import { validateModel } from './validate.js';
 import { viewMembers, viewRelationships } from './view.js';
 
@@ -31,6 +31,12 @@ const KIND_LABEL: Record<Difference['kind'], string> = {
 	scenario: 'scenario',
 	requirement: 'requirement',
 	sequence: 'sequence',
+	plan: 'implementation plan',
+	planStep: 'plan step',
+	planArtifact: 'plan artifact',
+	planTest: 'plan test',
+	planGate: 'plan gate',
+	comment: 'comment',
 	view: 'view',
 	tour: 'tour'
 };
@@ -82,6 +88,10 @@ function was(d: Difference): string {
 	if (d.kind === 'scenario') return `It was: ${(d.before as Scenario).title}`;
 	if (d.kind === 'requirement') return `It was: ${(d.before as Requirement).title}`;
 	if (d.kind === 'sequence') return `It was sequence "${(d.before as Sequence).title}".`;
+	if (d.kind === 'planStep') return `It was step "${(d.before as PlanStep).title}".`;
+	if (d.kind === 'planArtifact') return `It was artifact ${code((d.before as PlanArtifact).path)}.`;
+	if (d.kind === 'planTest') return `It was test "${(d.before as PlanTest).title}".`;
+	if (d.kind === 'planGate') return `It was gate "${(d.before as PlanGate).label}".`;
 	return '';
 }
 
@@ -263,8 +273,9 @@ export function differenceModel(before: Model, later: Model, profile: Profile, d
 	};
 
 	// a requirement that differs comes first: the rest of the design rests on it
+	const overviewOnly = new Set<Difference['kind']>(['model', 'view', 'tour', 'plan', 'comment']);
 	const walked = diff.differences
-		.filter((d) => d.kind !== 'model' && d.kind !== 'view' && d.kind !== 'tour')
+		.filter((d) => !overviewOnly.has(d.kind))
 		.sort((a, b) => Number(b.kind === 'requirement') - Number(a.kind === 'requirement'));
 	const rest = diff.differences.filter((d) => !walked.includes(d));
 	const used = new Set<string>(['overview']);

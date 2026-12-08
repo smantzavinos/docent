@@ -1,19 +1,50 @@
 <script lang="ts">
-	import type { Requirement, Scenario, Tour } from '../model/types.js';
-	import { detailLines, groupRequirements, isDerived } from '../model/requirements.js';
+	import type { Comment, CommentTarget, ImplementationPlan, Model, Profile, Requirement, Scenario, Tour } from '../model/types.js';
+	import { buildRequirementsManifest, detailLines, durableBadgeLabel, groupRequirementsForReview, isDerived } from '../model/requirements.js';
+	import {
+		computePlanWaves,
+		planArtifactById,
+		planCoverage,
+		planStepById,
+		planTestById,
+		stepDiagramSpotlight,
+		testCoverage,
+		testSpotlightIds
+	} from '../model/plan.js';
+	import { openComments } from '../model/comments.js';
 	import type { DiagramNote } from '../render/diagram.js';
+	import CommentThread from './CommentThread.svelte';
+	import PlanMiniDag from './PlanMiniDag.svelte';
 	import { narrationHtml } from './tour.js';
 
 	let {
 		tour,
+		allTours = [],
 		index,
 		exploring,
 		notes,
 		scenarios = [],
 		requirements = [],
+		model,
+		plan,
+		profile,
+		comments = [],
+		planCumulative = true,
+		planShowParallel = true,
 		satisfiedCounts,
 		isReqOn,
 		ontogglereq,
+		onswitchtour,
+		onopenplan,
+		onopencomments,
+		ontogglecumulative,
+		ontoggleparallel,
+		onhoverids,
+		onaddcomment,
+		onreplycomment,
+		onresolvecomment,
+		onreopencomment,
+		ondeletecomment,
 		floating = false,
 		onprev,
 		onnext,
@@ -24,6 +55,7 @@
 		onhide
 	}: {
 		tour: Tour;
+		allTours?: Tour[];
 		index: number;
 		exploring: boolean;
 		/** Notes of the current view the step spotlights. */
@@ -32,10 +64,29 @@
 		scenarios?: Scenario[];
 		/** The requirements the current step meets; on the generated requirements step, all of them. */
 		requirements?: Requirement[];
+		/** Full model, used by Plan Tour mini-DAG, hover-to-highlight, and Ship & verify readiness. */
+		model?: Model;
+		/** Implementation plan, when walking a generated plan tour. */
+		plan?: ImplementationPlan;
+		profile?: Profile;
+		comments?: Comment[];
+		planCumulative?: boolean;
+		planShowParallel?: boolean;
 		/** Number of items satisfying each requirement id, so requirements can toggle highlighting. */
 		satisfiedCounts?: Map<string, number>;
 		isReqOn?: (id: string) => boolean;
 		ontogglereq?: (id: string) => void;
+		onswitchtour?: (tourId: string) => void;
+		onopenplan?: (stepId?: string) => void;
+		onopencomments?: () => void;
+		ontogglecumulative?: (next: boolean) => void;
+		ontoggleparallel?: (next: boolean) => void;
+		onhoverids?: (ids: string[] | undefined) => void;
+		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		onreplycomment?: (id: string, body: string, author?: string) => void;
+		onresolvecomment?: (id: string, resolution?: string) => void;
+		onreopencomment?: (id: string) => void;
+		ondeletecomment?: (id: string) => void;
 		/** Over the diagram (the compact layout) rather than in a column of its own. */
 		floating?: boolean;
 		onprev: () => void;
@@ -50,42 +101,357 @@
 
 	const step = $derived(tour.steps[index]);
 	const total = $derived(tour.steps.length);
+	const isPlanTour = $derived(tour.generated === 'plan');
+	const planStep = $derived(step?.planStepId ? planStepById(plan, step.planStepId) : undefined);
+	const planWaves = $derived(plan?.steps?.length ? computePlanWaves(plan.steps).waves : []);
+	const stepArtifacts = $derived(
+		(planStep?.artifacts ?? [])
+			.map((id) => planArtifactById(plan, id))
+			.filter((a): a is NonNullable<typeof a> => !!a)
+	);
+	const stepTests = $derived(
+		(planStep?.tests ?? [])
+			.map((id) => planTestById(plan, id))
+			.filter((t): t is NonNullable<typeof t> => !!t)
+	);
+	const stepGates = $derived((plan?.gates ?? []).filter((g) => g.scope === 'step'));
+	const planGates = $derived((plan?.gates ?? []).filter((g) => g.scope !== 'step'));
+	const parallelSiblings = $derived.by(() => {
+		if (!planStep) return [];
+		const wave = planWaves.find((w) => w.steps.some((s) => s.id === planStep.id));
+		return wave ? wave.steps.filter((s) => s.id !== planStep.id) : [];
+	});
+	const shipReadiness = $derived.by(() => {
+		if (step?.generated !== 'plan-ship' || !model || !profile) return undefined;
+		return {
+			planCov: planCoverage(model, profile),
+			testCov: testCoverage(model, profile),
+			manifest: buildRequirementsManifest(model, profile),
+			openCount: openComments(comments).length
+		};
+	});
 	let listOpen = $state(false);
+	let copiedGateId: string | undefined = $state();
+
+	function tourTabLabel(t: Tour): string {
+		if (t.generated === 'plan') return 'Plan tour';
+		if (t.id === 'review' && allTours.some((x) => x.generated === 'plan')) return 'Design tour';
+		return t.title;
+	}
+
+	function jumpToPlanStep(stepId: string) {
+		onhoverids?.(undefined);
+		const idx = tour.steps.findIndex((s) => s.id === stepId);
+		if (idx >= 0) ongoto(idx);
+	}
+
+	function hoverStep(stepId: string | undefined) {
+		if (!onhoverids || !model || !stepId) return onhoverids?.(undefined);
+		const ps = planStepById(plan, stepId);
+		if (!ps) return onhoverids(undefined);
+		const ids = stepDiagramSpotlight(model, ps);
+		onhoverids(ids.length ? ids : undefined);
+	}
+
+	function hoverTest(testId: string | undefined) {
+		if (!onhoverids || !model || !testId) return onhoverids?.(undefined);
+		const ids = testSpotlightIds(model, testId);
+		onhoverids(ids.length ? ids : undefined);
+	}
+
+	function copyGate(id: string, command: string) {
+		if (typeof navigator !== 'undefined' && navigator.clipboard) {
+			navigator.clipboard.writeText(command).then(() => {
+				copiedGateId = id;
+				setTimeout(() => {
+					if (copiedGateId === id) copiedGateId = undefined;
+				}, 1400);
+			});
+		}
+	}
 </script>
 
-<section class="tour" class:floating aria-label="Guided tour" aria-live="polite">
-	<div class="top">
-		{#if oncollapse}
-			<button class="label fold" onclick={oncollapse} aria-label="Collapse the step card" title={tour.title}>
-				<span class="chev" aria-hidden="true">▾</span> TOUR · {tour.title}
-			</button>
-			<span class="acts">
-				{#if onhide}<button class="text" onclick={onhide}>Hide</button>{/if}
-				<button class="text" onclick={onexit} aria-label="Exit tour">Exit</button>
-			</span>
-		{:else}
-			<span class="label">TOUR · {tour.title}</span>
-			<button class="x" onclick={onexit} aria-label="Exit tour" title="Exit tour (Esc)">×</button>
+<section class="tour" class:floating class:plan-tour={isPlanTour} aria-label="Guided tour" aria-live="polite">
+	<div class="sticky-head">
+		<div class="top">
+			{#if oncollapse}
+				<button class="label fold" onclick={oncollapse} aria-label="Collapse the step card" title={tour.title}>
+					<span class="chev" aria-hidden="true">▾</span> {isPlanTour ? 'PLAN TOUR' : 'TOUR'} · {tour.title}
+				</button>
+				<span class="acts">
+					{#if onhide}<button class="text" onclick={onhide}>Hide</button>{/if}
+					<button class="text" onclick={onexit} aria-label="Exit tour">Exit</button>
+				</span>
+			{:else}
+				<span class="label">{isPlanTour ? 'PLAN TOUR' : 'TOUR'} · {tour.title}</span>
+				<button class="x" onclick={onexit} aria-label="Exit tour" title="Exit tour (Esc)">×</button>
+			{/if}
+		</div>
+		{#if allTours.length > 1 && onswitchtour}
+			<div class="tour-switcher" role="tablist" aria-label="Switch tour">
+				{#each allTours as t (t.id)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={t.id === tour.id}
+						class="switch-btn"
+						class:on={t.id === tour.id}
+						class:plan={t.generated === 'plan'}
+						onclick={() => {
+							if (t.id !== tour.id) onswitchtour(t.id);
+						}}
+					>{tourTabLabel(t)}</button>
+				{/each}
+			</div>
+		{/if}
+		<div class="nav">
+			<button onclick={onprev} disabled={index === 0} aria-label="Previous step">← Prev</button>
+			<div class="nav-mid">
+				<span class="nav-count">{index + 1} / {total}</span>
+				{#if !isPlanTour || !model}
+					<div class="dots" aria-hidden="true">
+						{#each tour.steps as s, i (s.id)}
+							<button class="dot" class:on={i === index} class:done={i < index} onclick={() => ongoto(i)} title={s.title} tabindex="-1"></button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+			<button class="primary" onclick={onnext} disabled={index === total - 1} aria-label="Next step">Next →</button>
+		</div>
+		{#if isPlanTour && model}
+			<PlanMiniDag {tour} {model} {comments} {index} {ongoto} onhoverstep={hoverStep} />
 		{/if}
 	</div>
-	<div class="count">{index + 1} / {total}</div>
+	{#if step.planWave}
+		<div class="count">
+			<span class="wave-pill" class:parallel={step.planParallel}>
+				Wave {step.planWave}{#if step.planParallel} · parallel{/if}
+			</span>
+		</div>
+	{/if}
 	<h2>{step.title}</h2>
 	<div class="body">{@html narrationHtml(step.body)}</div>
 
+	{#if step.generated === 'plan-overview' && plan}
+		<div class="plan-card-section">
+			<div class="plan-stats">
+				<span><strong>{plan.steps?.length ?? 0}</strong> steps</span>
+				<span><strong>{planWaves.length}</strong> wave{planWaves.length === 1 ? '' : 's'}</span>
+				{#if plan.artifacts?.length}<span><strong>{plan.artifacts.length}</strong> artifacts</span>{/if}
+				{#if plan.tests?.length}<span><strong>{plan.tests.length}</strong> tests</span>{/if}
+				{#if plan.gates?.length}<span><strong>{plan.gates.length}</strong> gates</span>{/if}
+			</div>
+			{#if planWaves.length}
+				<h3>Execution waves</h3>
+				<ol class="wave-overview">
+					{#each planWaves as w (w.index)}
+						<li>
+							<span class="w-lbl">Wave {w.index + 1}{#if w.steps.length > 1} <em>(parallel)</em>{/if}</span>
+							<div class="w-chips">
+								{#each w.steps as ps (ps.id)}
+									<button
+										type="button"
+										class="step-chip"
+										onclick={() => jumpToPlanStep(ps.id)}
+										onpointerenter={() => hoverStep(ps.id)}
+										onpointerleave={() => hoverStep(undefined)}
+									>
+										<strong>{ps.id}</strong> {ps.title}
+									</button>
+								{/each}
+							</div>
+						</li>
+					{/each}
+				</ol>
+			{/if}
+			{#if plan.gates?.length}
+				<h3>Verification gates</h3>
+				<ul class="plan-gates">
+					{#each plan.gates as g (g.id)}
+						<li>
+							<span class="g-lbl">{g.label}</span>
+							<span class="g-scope">{g.scope ?? 'plan'}</span>
+							<code>{g.command}</code>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if onopenplan}
+				<button type="button" class="open-plan-btn" onclick={() => onopenplan()}>Open full Plan tab →</button>
+			{/if}
+		</div>
+	{:else if step.generated === 'plan-step' && planStep}
+		<div class="plan-card-section">
+			{#if ontogglecumulative || (parallelSiblings.length && ontoggleparallel)}
+				<div class="canvas-modes">
+					{#if ontogglecumulative}
+						<label class="mode-toggle" title="Show earlier waves already built in soft green">
+							<input type="checkbox" checked={planCumulative} onchange={(e) => ontogglecumulative(e.currentTarget.checked)} />
+							<span class="swatch built"></span> Cumulative
+						</label>
+					{/if}
+					{#if parallelSiblings.length && ontoggleparallel}
+						<label class="mode-toggle" title="Outline parallel sibling steps in the same wave">
+							<input type="checkbox" checked={planShowParallel} onchange={(e) => ontoggleparallel(e.currentTarget.checked)} />
+							<span class="swatch parallel"></span> Parallel ({parallelSiblings.map((s) => s.id).join(', ')})
+						</label>
+					{/if}
+				</div>
+			{/if}
+			{#if planStep.dependsOn?.length}
+				<div class="deps-row">
+					<span class="deps-lbl">Depends on:</span>
+					{#each planStep.dependsOn as depId (depId)}
+						<button
+							type="button"
+							class="dep-chip"
+							title="Click to jump · hover to highlight on diagram"
+							onclick={() => jumpToPlanStep(depId)}
+							onpointerenter={() => hoverStep(depId)}
+							onpointerleave={() => hoverStep(undefined)}
+						>← {depId}</button>
+					{/each}
+				</div>
+			{/if}
+			{#if stepArtifacts.length}
+				<h3>Artifacts</h3>
+				<ul class="plan-sublist">
+					{#each stepArtifacts as a (a.id)}
+						<li>
+							<code>{a.path}</code>
+							{#if a.kind}<span class="pill-kind">{a.kind}</span>{/if}
+							{#if a.summary}<small>{a.summary}</small>{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if stepTests.length}
+				<h3>Tests <span class="hint-sub">(hover to highlight)</span></h3>
+				<ul class="plan-sublist">
+					{#each stepTests as t (t.id)}
+						<li
+							class="hoverable"
+							title="Hover to highlight verified elements & contracts on the diagram"
+							onpointerenter={() => hoverTest(t.id)}
+							onpointerleave={() => hoverTest(undefined)}
+						>
+							<span class="pill-layer {t.layer}">{t.layer}</span>
+							<strong>{t.id}</strong> {t.title}
+							{#if t.spec}<small><code>{t.spec}</code></small>{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if planStep.doneWhen?.length}
+				<h3>Done when</h3>
+				<ul class="done-list">
+					{#each planStep.doneWhen as d, i (i)}<li>{d}</li>{/each}
+				</ul>
+			{/if}
+			{#if stepGates.length}
+				<h3>Step gate{stepGates.length === 1 ? '' : 's'}</h3>
+				<ul class="plan-gates">
+					{#each stepGates as g (g.id)}
+						<li>
+							<div class="gate-head">
+								<span><span class="g-lbl">{g.label}</span><span class="g-scope">step</span></span>
+								<button type="button" class="copy-btn" onclick={() => copyGate(g.id, g.command)}>
+									{copiedGateId === g.id ? 'Copied' : 'Copy'}
+								</button>
+							</div>
+							<code>{g.command}</code>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if onopenplan}
+				<button type="button" class="open-plan-btn" onclick={() => onopenplan(planStep.id)}>Inspect {planStep.id} in Plan tab →</button>
+			{/if}
+		</div>
+	{:else if step.generated === 'plan-ship' && plan}
+		<div class="plan-card-section">
+			{#if shipReadiness}
+				<div class="readiness-grid">
+					<div class="ready-tile" class:ok={shipReadiness.planCov.uncovered.length === 0} class:warn={shipReadiness.planCov.uncovered.length > 0}>
+						<span class="rt-lbl">Plan coverage</span>
+						<strong>{shipReadiness.planCov.covered.length}/{shipReadiness.planCov.expected.length}</strong>
+					</div>
+					<div class="ready-tile" class:ok={shipReadiness.testCov.uncovered.length === 0} class:warn={shipReadiness.testCov.uncovered.length > 0}>
+						<span class="rt-lbl">Test coverage</span>
+						<strong>{shipReadiness.testCov.covered.length}/{shipReadiness.testCov.expected.length}</strong>
+					</div>
+					<button
+						type="button"
+						class="ready-tile clickable"
+						class:ok={shipReadiness.openCount === 0}
+						class:warn={shipReadiness.openCount > 0}
+						onclick={() => onopencomments?.()}
+						title="Open review comments drawer"
+					>
+						<span class="rt-lbl">Open comments</span>
+						<strong>{shipReadiness.openCount === 0 ? '0 ✓' : shipReadiness.openCount}</strong>
+					</button>
+				</div>
+
+				{#if shipReadiness.manifest.durableByTarget.length}
+					<h3>Canonical requirements to persist</h3>
+					<ul class="plan-sublist">
+						{#each shipReadiness.manifest.durableByTarget as grp (grp.target)}
+							<li>
+								<code>{grp.target}</code>
+								<small>{grp.items.map((e) => e.requirement.id).join(', ')}</small>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			{/if}
+
+			{#if planGates.length}
+				<h3>Pre-merge gates</h3>
+				<ul class="plan-gates">
+					{#each planGates as g (g.id)}
+						<li>
+							<div class="gate-head">
+								<span><span class="g-lbl">{g.label}</span><span class="g-scope">{g.scope ?? 'plan'}</span></span>
+								<button type="button" class="copy-btn" onclick={() => copyGate(g.id, g.command)}>
+									{copiedGateId === g.id ? 'Copied' : 'Copy'}
+								</button>
+							</div>
+							<code>{g.command}</code>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+
+			<div class="ship-actions">
+				{#if shipReadiness && shipReadiness.openCount > 0 && onopencomments}
+					<button type="button" class="review-open-btn" onclick={onopencomments}>
+						💬 Review {shipReadiness.openCount} open comment{shipReadiness.openCount === 1 ? '' : 's'} →
+					</button>
+				{/if}
+				{#if onopenplan}
+					<button type="button" class="open-plan-btn" onclick={() => onopenplan()}>Open full Plan tab →</button>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
 	{#if step.generated === 'requirements'}
 		<div class="reqlist" aria-label="Requirements">
-			{#each groupRequirements(requirements) as grp (grp.kind)}
+			{#each groupRequirementsForReview(requirements, profile) as grp (grp.id)}
 				<h3>{grp.label}</h3>
 				<ul>
 					{#each grp.items as r (r.id)}
 						{@const n = satisfiedCounts?.get(r.id) ?? 0}
 						{@const details = detailLines(r)}
+						{@const dBadge = durableBadgeLabel(r, profile)}
 						<li class:derived={isDerived(r)}>
 							{#if n && ontogglereq}
 								<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
 									<span class="rid">{r.id}</span>
 									<span class="rt">
-										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
+										{r.title}{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
+										{#if r.target}<small>Target: <code>{r.target}</code></small>{/if}
 										{#if r.source}<small>Source: {r.source}</small>{/if}
 										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
 									</span>
@@ -94,7 +460,8 @@
 								<div class="req-row">
 									<span class="rid">{r.id}</span>
 									<span class="rt">
-										{r.title}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										{r.title}{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										{#if r.target}<small>Target: <code>{r.target}</code></small>{/if}
 										{#if r.source}<small>Source: {r.source}</small>{/if}
 										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
 									</span>
@@ -137,19 +504,39 @@
 		</div>
 	{/each}
 
+	{#if isPlanTour && onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment}
+		<div class="tour-comments">
+			{#if step.generated === 'plan-step' && planStep}
+				<CommentThread
+					{comments}
+					target={{ kind: 'planStep', id: planStep.id }}
+					targetLabel={`${planStep.id}: ${planStep.title}`}
+					compact={true}
+					onadd={onaddcomment}
+					onreply={onreplycomment}
+					onresolve={onresolvecomment}
+					onreopen={onreopencomment}
+					ondelete={ondeletecomment}
+				/>
+			{:else if step.generated === 'plan-overview'}
+				<CommentThread
+					{comments}
+					target={{ kind: 'model', subId: 'plan' }}
+					targetLabel="Implementation Plan"
+					compact={true}
+					onadd={onaddcomment}
+					onreply={onreplycomment}
+					onresolve={onresolvecomment}
+					onreopen={onreopencomment}
+					ondelete={ondeletecomment}
+				/>
+			{/if}
+		</div>
+	{/if}
+
 	{#if exploring}
 		<button class="resume" onclick={onresume}>↺ Back to this step</button>
 	{/if}
-
-	<div class="nav">
-		<button onclick={onprev} disabled={index === 0} aria-label="Previous step">← Prev</button>
-		<div class="dots" aria-hidden="true">
-			{#each tour.steps as s, i (s.id)}
-				<button class="dot" class:on={i === index} class:done={i < index} onclick={() => ongoto(i)} title={s.title} tabindex="-1"></button>
-			{/each}
-		</div>
-		<button class="primary" onclick={onnext} disabled={index === total - 1} aria-label="Next step">Next →</button>
-	</div>
 
 	<button class="list-toggle" onclick={() => (listOpen = !listOpen)} aria-expanded={listOpen}>{listOpen ? '▾' : '▸'} All steps</button>
 	{#if listOpen}
@@ -164,7 +551,7 @@
 
 <style>
 	.tour {
-		padding: 14px 16px 18px;
+		padding: 0 16px 18px;
 		font-size: 13.5px;
 		line-height: 1.5;
 		color: #0f172a;
@@ -172,6 +559,32 @@
 		background: #f8fbff;
 		border-bottom: 1px solid #e2e8f0;
 		box-sizing: border-box;
+	}
+	.sticky-head {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		margin: 0 -16px 10px;
+		padding: 12px 16px 10px;
+		background: inherit;
+		border-bottom: 1px solid #e2e8f0;
+	}
+	.sticky-head .nav {
+		margin-top: 8px;
+	}
+	.nav-mid {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+	}
+	.nav-count {
+		font-size: 11.5px;
+		font-weight: 700;
+		color: #475569;
+		line-height: 1;
 	}
 	.top {
 		display: flex;
@@ -510,5 +923,375 @@
 		margin: 10px 0 0;
 		font-size: 11.5px;
 		color: #94a3b8;
+	}
+	.tag.durable {
+		border-color: #1d4ed8;
+		color: #1d4ed8;
+		background: #eff6ff;
+	}
+	.tour.plan-tour {
+		border-left-color: #0f766e;
+		background: #f0fdfa;
+	}
+	.tour.plan-tour .label {
+		color: #0f766e;
+	}
+	.tour.plan-tour .primary {
+		background: #0f766e;
+		border-color: #0f766e;
+	}
+	.tour.plan-tour .dot.done {
+		background: #99f6e4;
+	}
+	.tour.plan-tour .dot.on {
+		background: #0f766e;
+	}
+	.tour.plan-tour .resume {
+		border-color: #0f766e;
+		color: #0f766e;
+	}
+	.tour.plan-tour .steps button.on {
+		background: #ccfbf1;
+	}
+	.tour-switcher {
+		display: flex;
+		gap: 4px;
+		margin: 8px 0 4px;
+		padding: 3px;
+		border-radius: 6px;
+		background: rgba(15, 23, 42, 0.05);
+	}
+	.switch-btn {
+		flex: 1;
+		border: 0;
+		background: transparent;
+		padding: 4px 8px;
+		border-radius: 4px;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #475569;
+	}
+	.switch-btn:hover {
+		color: #0f172a;
+	}
+	.switch-btn.on {
+		background: #fff;
+		color: #1d4ed8;
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+	}
+	.switch-btn.on.plan {
+		color: #0f766e;
+	}
+	.count {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.wave-pill {
+		font-size: 10.5px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		padding: 1px 7px;
+		border-radius: 999px;
+		background: #ccfbf1;
+		color: #115e59;
+	}
+	.wave-pill.parallel {
+		background: #e0e7ff;
+		color: #3730a3;
+	}
+	.plan-card-section {
+		margin: 10px 0 6px;
+	}
+	.plan-card-section h3 {
+		margin: 10px 0 4px;
+		font-size: 10.5px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: #475569;
+	}
+	.plan-stats {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		font-size: 11.5px;
+		color: #334155;
+	}
+	.plan-stats span {
+		background: #fff;
+		border: 1px solid #cbd5e1;
+		border-radius: 4px;
+		padding: 2px 7px;
+	}
+	.wave-overview {
+		list-style: none;
+		padding: 0;
+		margin: 4px 0 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.wave-overview li {
+		background: #fff;
+		border: 1px solid #cbd5e1;
+		border-radius: 5px;
+		padding: 6px 8px;
+	}
+	.w-lbl {
+		display: block;
+		font-size: 11px;
+		font-weight: 700;
+		color: #0f766e;
+		margin-bottom: 4px;
+	}
+	.w-lbl em {
+		font-style: normal;
+		color: #4338ca;
+		font-weight: 600;
+	}
+	.w-chips {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.step-chip {
+		text-align: left;
+		padding: 3px 6px;
+		font-size: 12px;
+		border: 1px solid #e2e8f0;
+		background: #f8fafc;
+	}
+	.step-chip:hover {
+		border-color: #0f766e;
+		background: #f0fdfa;
+	}
+	.plan-gates,
+	.plan-sublist {
+		list-style: none;
+		padding: 0;
+		margin: 4px 0 0;
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		font-size: 12px;
+	}
+	.plan-gates li,
+	.plan-sublist li {
+		background: #fff;
+		border: 1px solid #e2e8f0;
+		border-radius: 4px;
+		padding: 5px 8px;
+	}
+	.plan-gates code {
+		display: block;
+		margin-top: 3px;
+		font-size: 11px;
+		color: #0f172a;
+		background: #f1f5f9;
+		padding: 2px 5px;
+		border-radius: 3px;
+		word-break: break-all;
+	}
+	.g-lbl {
+		font-weight: 600;
+		margin-right: 6px;
+	}
+	.g-scope,
+	.pill-kind,
+	.pill-layer {
+		display: inline-block;
+		font-size: 10px;
+		font-weight: 700;
+		text-transform: uppercase;
+		padding: 0 5px;
+		border-radius: 3px;
+		background: #e2e8f0;
+		color: #334155;
+		margin-right: 4px;
+	}
+	.pill-layer.unit {
+		background: #dbeafe;
+		color: #1e40af;
+	}
+	.pill-layer.integration {
+		background: #ede9fe;
+		color: #5b21b6;
+	}
+	.pill-layer.e2e {
+		background: #dcfce7;
+		color: #166534;
+	}
+	.pill-layer.manual {
+		background: #fef3c7;
+		color: #92400e;
+	}
+	.plan-sublist small {
+		display: block;
+		color: #64748b;
+		margin-top: 2px;
+	}
+	.deps-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px;
+		margin-bottom: 6px;
+	}
+	.deps-lbl {
+		font-size: 11.5px;
+		color: #64748b;
+		font-weight: 600;
+	}
+	.dep-chip {
+		padding: 2px 7px;
+		font-size: 11.5px;
+		font-weight: 600;
+		border-color: #99f6e4;
+		background: #fff;
+		color: #0f766e;
+	}
+	.dep-chip:hover {
+		background: #ccfbf1;
+	}
+	.done-list {
+		margin: 4px 0 0;
+		padding-left: 18px;
+		font-size: 12px;
+		color: #334155;
+	}
+	.done-list li {
+		margin: 2px 0;
+	}
+	.open-plan-btn {
+		margin-top: 8px;
+		width: 100%;
+		border-color: #99f6e4;
+		color: #0f766e;
+		font-weight: 600;
+	}
+	.open-plan-btn:hover {
+		background: #ccfbf1;
+	}
+	.tour-comments {
+		margin-top: 10px;
+	}
+	.nav-spacer {
+		flex: 1;
+	}
+	.canvas-modes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+		padding: 6px 8px;
+		margin-bottom: 8px;
+		border-radius: 5px;
+		background: #ffffff;
+		border: 1px solid #cbd5e1;
+		font-size: 11.5px;
+		color: #334155;
+	}
+	.mode-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		cursor: pointer;
+		font-weight: 600;
+	}
+	.swatch {
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		border-radius: 3px;
+	}
+	.swatch.built {
+		background: #ecfdf5;
+		border: 1.5px solid #10b981;
+	}
+	.swatch.parallel {
+		background: #eef2ff;
+		border: 1.5px dashed #6366f1;
+	}
+	.hint-sub {
+		font-weight: 500;
+		text-transform: none;
+		letter-spacing: 0;
+		color: #94a3b8;
+	}
+	.plan-sublist li.hoverable {
+		cursor: default;
+		transition: border-color 120ms ease, background 120ms ease;
+	}
+	.plan-sublist li.hoverable:hover {
+		border-color: #2563eb;
+		background: #eff6ff;
+	}
+	.gate-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+	}
+	.copy-btn {
+		padding: 1px 7px;
+		font-size: 11px;
+		color: #475569;
+	}
+	.readiness-grid {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 6px;
+		margin-bottom: 8px;
+	}
+	.ready-tile {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		padding: 7px 6px;
+		border-radius: 6px;
+		border: 1px solid #cbd5e1;
+		background: #ffffff;
+		text-align: center;
+	}
+	.ready-tile.ok {
+		border-color: #6ee7b7;
+		background: #ecfdf5;
+		color: #065f46;
+	}
+	.ready-tile.warn {
+		border-color: #fcd34d;
+		background: #fffbeb;
+		color: #92400e;
+	}
+	.ready-tile.clickable {
+		cursor: pointer;
+	}
+	.rt-lbl {
+		font-size: 10px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.03em;
+		opacity: 0.85;
+	}
+	.ready-tile strong {
+		font-size: 14px;
+	}
+	.ship-actions {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.review-open-btn {
+		width: 100%;
+		border-color: #f59e0b;
+		background: #fffbeb;
+		color: #92400e;
+		font-weight: 600;
+	}
+	.review-open-btn:hover {
+		background: #fef3c7;
 	}
 </style>

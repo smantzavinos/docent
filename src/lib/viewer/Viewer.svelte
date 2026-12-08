@@ -5,9 +5,20 @@
 	import { renderView } from '../render/page.js';
 	import { buildSequenceDiagram, renderSequence, type SequenceDiagram } from '../render/sequence.js';
 	import { sequenceTargetView } from '../model/sequences.js';
-	import type { Model, Profile } from '../model/types.js';
+	import type { Comment, CommentTarget, Model, PlanStep, Profile } from '../model/types.js';
 	import type { Diagnostic } from '../model/validate.js';
-	import DiagramCanvas, { type FlowOverlay } from './DiagramCanvas.svelte';
+	import {
+		addComment,
+		deleteComment,
+		openCommentCounts,
+		openComments,
+		reopenComment,
+		replyToComment,
+		resolveComment,
+		resolveCommentTarget
+	} from '../model/comments.js';
+	import { planStepBuildState, stepDiagramSpotlight } from '../model/plan.js';
+	import DiagramCanvas, { type FlowOverlay, type PlanOverlay } from './DiagramCanvas.svelte';
 	import SequenceCanvas from './SequenceCanvas.svelte';
 	import SequencePanel from './SequencePanel.svelte';
 	import SequenceWindow, { type SequenceRenderMode, type SequenceWindowMode } from './SequenceWindow.svelte';
@@ -15,6 +26,8 @@
 	import LegendPanel from './LegendPanel.svelte';
 	import Panel from './Panel.svelte';
 	import TourCard from './TourCard.svelte';
+	import PlanView from './PlanView.svelte';
+	import CommentsDrawer from './CommentsDrawer.svelte';
 	import { stepScenarios } from '../model/tours.js';
 	import { reviewTours, satisfiedBy, stepRequirements } from '../model/requirements.js';
 	import RequirementsPanel from './RequirementsPanel.svelte';
@@ -57,6 +70,7 @@
 	const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 	const init = untrack(() => resolveViewerInit(params, typeof location === 'undefined' ? '' : location.hash, initial, examples));
 	const src = init.src;
+	const commentsApi = params.get('comments');
 	let pending: FilterState | undefined = {
 		...initialState(),
 		highlight: (params.get('highlight') ?? '').split(',').filter(Boolean),
@@ -72,6 +86,13 @@
 	let viewId: string | undefined = $state(init.viewId);
 	/** Active sequence tab id; when set, the sequence diagram is shown instead of a C4 view. */
 	let sequenceId: string | undefined = $state(init.sequenceId);
+	/** Active Plan tab flag; shows the Stage-2 implementation plan view. */
+	let planActive = $state(params.get('tab') === 'plan');
+	let planSelectedId: string | undefined = $state();
+	/** Right-side review comments drawer toggle. */
+	let commentsOpen = $state(false);
+	let commentSaveState: 'idle' | 'saving' | 'saved' | 'error' = $state('idle');
+	let commentSaveError = $state('');
 	let pendingFlowId: string | undefined = init.flowId;
 	let diagram: Diagram | undefined = $state.raw();
 	let seqDiagram: SequenceDiagram | undefined = $state.raw();
@@ -93,6 +114,9 @@
 	let flowSeqMode: 'closed' | SequenceWindowMode = $state('closed');
 	let flowSeqRenderMode: SequenceRenderMode = $state('focus');
 	let flowHoveredParticipant: string | undefined = $state();
+	let planCumulative = $state(true);
+	let planShowParallel = $state(true);
+	let planHoverIds: string[] | undefined = $state();
 	let lastFlowSig = '';
 	let pendingTour: { tour?: string; step?: string } | undefined = init.initialTour;
 
@@ -127,8 +151,13 @@
 	const checked = $derived(modelJson ? check(modelJson, profileJson) : undefined);
 	const views = $derived(checked?.model?.views ?? []);
 	const sequences = $derived(checked?.model?.sequences ?? []);
-	// every tour starts with the requirements when the model has them (DECISIONS 84)
-	const tours = $derived(checked?.model ? reviewTours(checked.model) : []);
+	const hasPlan = $derived(!!checked?.model?.plan);
+	const allComments = $derived(checked?.model?.comments ?? []);
+	const openCommentCount = $derived(openComments(allComments).length);
+	const openCommentMap = $derived(openCommentCounts(allComments));
+	const liveCommentsEnabled = $derived(!!commentsApi && !exampleId);
+	// every authored tour starts with requirements; models with plan.steps also get an auto-generated Plan tour
+	const tours = $derived(checked?.model ? reviewTours(checked.model, checked.profile) : []);
 	const reqSatisfiedCounts = $derived(
 		checked?.model ? new Map([...satisfiedBy(checked.model).entries()].map(([id, items]) => [id, items.length])) : new Map<string, number>()
 	);
@@ -140,10 +169,31 @@
 	}
 	const activeSequence = $derived(sequenceId ? sequences.find((s) => s.id === sequenceId) : undefined);
 	const active = $derived(currentStep(tourState, tours));
+	const planOverlay: PlanOverlay | undefined = $derived.by(() => {
+		const m = checked?.model;
+		if (!m || !active || active.tour.generated !== 'plan' || tourState?.exploring) return undefined;
+		const st = planStepBuildState(m, active.step);
+		const hoverSet = planHoverIds?.length ? new Set(planHoverIds) : undefined;
+		if (active.step.generated === 'plan-overview' && !hoverSet) return undefined;
+		return {
+			currentIds: st.currentIds,
+			currentLabel: st.currentStepId,
+			priorByItem: st.priorByItem,
+			parallelByItem: st.parallelByItem,
+			showCumulative: planCumulative,
+			showParallel: planShowParallel,
+			hoverIds: hoverSet,
+			allBuilt: st.allBuilt
+		};
+	});
 	const hasRightContent = $derived(
-		activeSequence && seqDiagram
-			? !!seqSelected
-			: (!!active && !!tourState) || (!!diagram && !!filter.selected) || !!diagram?.notes.length
+		commentsOpen
+			? !!checked?.model
+			: planActive
+				? false
+				: activeSequence && seqDiagram
+					? !!seqSelected
+					: (!!active && !!tourState) || (!!diagram && !!filter.selected) || !!diagram?.notes.length
 	);
 	const compiledFlow = $derived.by(() => {
 		const res = checked;
@@ -200,6 +250,8 @@
 	});
 	/** What the one sheet of the compact layout shows, if anything. */
 	const sheet = $derived.by(() => {
+		if (commentsOpen && checked?.model) return 'detail';
+		if (planActive) return 'none';
 		if (activeSequence && seqDiagram && seqSelected) return 'detail';
 		if (activeSequence) return 'none';
 		if (flowState) return 'none';
@@ -297,7 +349,7 @@
 				if (reloading) {
 					reloading = false;
 					pending = undefined;
-					const cs = untrack(() => currentStep(tourState, reviewTours(res.model!)));
+					const cs = untrack(() => currentStep(tourState, reviewTours(res.model!, res.profile)));
 					if (touring && cs && cs.step.view === d.scene.view.id) filter = stepFilter(res.model!, res.profile!, cs.step);
 					return;
 				}
@@ -349,7 +401,7 @@
 		if (!m || !pendingTour) return;
 		const pt = pendingTour;
 		pendingTour = undefined;
-		const ts = reviewTours(m);
+		const ts = reviewTours(m, checked?.profile);
 		const t = pt.tour ? ts.find((x) => x.id === pt.tour) : ts[0];
 		if (t) untrack(() => applyStep(startTour(t, pt.step)));
 	});
@@ -358,7 +410,7 @@
 		const onHash = () => {
 			const m = checked?.model;
 			if (!m) return;
-			const ts = tourFromHash(location.hash, reviewTours(m));
+			const ts = tourFromHash(location.hash, reviewTours(m, checked?.profile));
 			const cur = untrack(() => tourState);
 			if (ts && (ts.tour !== cur?.tour || ts.index !== cur?.index)) applyStep(ts);
 		};
@@ -557,13 +609,162 @@
 	function openSequenceTab(id: string) {
 		touched();
 		if (flowState) stopFlow();
+		planActive = false;
 		sequenceId = id;
 	}
 
 	function openViewTab(id: string) {
 		touched();
+		planActive = false;
 		sequenceId = undefined;
 		viewId = id;
+	}
+
+	function openPlanTab(selectId?: string) {
+		touched();
+		if (flowState) stopFlow();
+		sequenceId = undefined;
+		planActive = true;
+		planSelectedId = selectId;
+	}
+
+	function spotlightPlanStep(step: PlanStep) {
+		const m = checked?.model;
+		if (!m) return;
+		planActive = false;
+		sequenceId = undefined;
+		const ids = stepDiagramSpotlight(m, step);
+		const engView = m.views.find((v) => v.kind === 'engineering')?.id ?? m.views[0]?.id;
+		const nextFilter: FilterState = {
+			...initialState(),
+			spotlight: ids.length ? ids : undefined,
+			dimOthers: ids.length > 0,
+			selected: ids[0]
+		};
+		if (engView && diagram?.scene.view.id !== engView) {
+			pending = nextFilter;
+			viewId = engView;
+		} else {
+			filter = nextFilter;
+			picked = !!ids[0];
+			if (diagram && ids.length) requestAnimationFrame(() => canvas?.focusOn(stepBounds(diagram!, nextFilter)));
+		}
+	}
+
+	function selectFromPlan(id: string) {
+		const m = checked?.model;
+		if (!m) return;
+		planActive = false;
+		sequenceId = undefined;
+		const engView = m.views.find((v) => v.kind === 'engineering')?.id ?? m.views[0]?.id;
+		const nextFilter: FilterState = { ...initialState(), selected: id };
+		picked = true;
+		rightCollapsed = false;
+		commentsOpen = false;
+		if (engView && diagram?.scene.view.id !== engView) {
+			pending = nextFilter;
+			viewId = engView;
+		} else {
+			filter = nextFilter;
+		}
+	}
+
+	async function persistComments(next: Comment[]) {
+		if (!modelJson || typeof modelJson !== 'object' || Array.isArray(modelJson)) return;
+		const copy = { ...(modelJson as Record<string, unknown>) };
+		if (next.length > 0) copy.comments = next;
+		else delete copy.comments;
+		reloading = !!diagram;
+		modelJson = copy;
+
+		if (liveCommentsEnabled && commentsApi) {
+			commentSaveState = 'saving';
+			commentSaveError = '';
+			try {
+				const r = await fetch(commentsApi, {
+					method: 'PATCH',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ comments: next })
+				});
+				if (!r.ok) {
+					const errBody = (await r.json().catch(() => ({}))) as { error?: string };
+					throw new Error(errBody.error ?? `${r.status} ${r.statusText}`);
+				}
+				commentSaveState = 'saved';
+			} catch (e) {
+				commentSaveState = 'error';
+				commentSaveError = e instanceof Error ? e.message : String(e);
+			}
+		} else if (typeof localStorage !== 'undefined' && checked?.model) {
+			try {
+				localStorage.setItem(`docent:comments:${checked.model.id ?? checked.model.title}`, JSON.stringify(next));
+			} catch {
+				/* ignore storage quota errors */
+			}
+		}
+	}
+
+	function handleAddComment(target: CommentTarget, body: string, author?: string, targetLabel?: string) {
+		const m = checked?.model;
+		const resolved = m ? resolveCommentTarget(m, target) : undefined;
+		const { comments } = addComment(allComments, {
+			target,
+			targetLabel: targetLabel ?? resolved?.label,
+			body,
+			author
+		});
+		void persistComments(comments);
+	}
+
+	function handleReplyComment(id: string, body: string, author?: string) {
+		void persistComments(replyToComment(allComments, id, { body, author }));
+	}
+
+	function handleResolveComment(id: string, resolution?: string) {
+		void persistComments(resolveComment(allComments, id, { resolution }));
+	}
+
+	function handleReopenComment(id: string) {
+		void persistComments(reopenComment(allComments, id));
+	}
+
+	function handleDeleteComment(id: string) {
+		void persistComments(deleteComment(allComments, id));
+	}
+
+	function navigateToCommentTarget(target: CommentTarget) {
+		const m = checked?.model;
+		if (!m) return;
+		const res = resolveCommentTarget(m, target);
+		if (res.tab === 'plan' && m.plan) {
+			openPlanTab(res.selectId);
+			return;
+		}
+		if (res.tab === 'sequence' && res.sequenceId) {
+			openSequenceTab(res.sequenceId);
+			if (res.selectId) {
+				const seq = seqDiagram;
+				const match = seq?.messages.find((msg) => msg.message.id === res.selectId || msg.key === res.selectId);
+				seqSelected = match?.key ?? res.selectId;
+			}
+			return;
+		}
+		if (target.kind === 'requirement' && target.id) {
+			planActive = false;
+			sequenceId = undefined;
+			leftCollapsed = false;
+			if (!isReqHighlighted(target.id)) toggleRequirement(target.id);
+			return;
+		}
+		if (res.selectId) {
+			selectFromPlan(res.selectId);
+		}
+	}
+
+	function downloadModelJson() {
+		if (!modelJson) return;
+		const filename = sourceName.endsWith('.json') ? sourceName : `${checked?.model?.id ?? 'model'}.docent.json`;
+		downloadBlob(JSON.stringify(modelJson, null, '\t') + '\n', 'application/json; charset=utf-8', filename);
 	}
 
 	/** Update the URL without throwing in sandboxed iframes or strict file:// origins. */
@@ -578,10 +779,13 @@
 	/** Show a tour step: switch view if needed, apply its filter state, glide the camera to it. */
 	function applyStep(next: TourState) {
 		const res = checked;
-		const cs = currentStep(next, res?.model ? reviewTours(res.model) : []);
+		const cs = currentStep(next, res?.model ? reviewTours(res.model, res.profile) : []);
 		if (!res?.model || !res.profile || !cs) return;
 		if (flowState) stopFlow();
+		planActive = false;
+		commentsOpen = false;
 		sequenceId = undefined;
+		planHoverIds = undefined;
 		// a tour that starts shows its card, whatever became of the last one
 		if (!tourState) {
 			card = 'open';
@@ -616,13 +820,27 @@
 		frameStep();
 	}
 
-	function startOrExit() {
-		if (tourState) return exitTour();
-		if (tours[0]) applyStep(startTour(tours[0]));
+	function toggleTour(tourId?: string) {
+		const target = tourId ? tours.find((t) => t.id === tourId) : tours[0];
+		if (!target) return;
+		if (tourState && tourState.tour === target.id) return exitTour();
+		applyStep(startTour(target));
+	}
+
+	function switchTour(tourId: string) {
+		const target = tours.find((t) => t.id === tourId);
+		if (target) applyStep(startTour(target));
+	}
+
+	function tourButtonLabel(t: (typeof tours)[number]): string {
+		if (tours.length === 1) return tourState?.tour === t.id ? '■ Exit tour' : '▶ Tour';
+		const name = t.generated === 'plan' ? 'Plan tour' : t.id === 'review' && tours.some((x) => x.generated === 'plan') ? 'Design tour' : t.title;
+		return tourState?.tour === t.id ? `■ ${name}` : `▶ ${name}`;
 	}
 
 	function exitTour() {
 		tourState = undefined;
+		planHoverIds = undefined;
 		filter = initialState();
 		if (location.hash) replaceUrl(location.pathname + location.search);
 		afterLayout(fitView);
@@ -709,6 +927,7 @@
 		sourceName = ex.label;
 		viewId = undefined;
 		sequenceId = undefined;
+		planActive = false;
 		flowState = undefined;
 	}
 
@@ -811,8 +1030,15 @@
 	{#if d.scene.model.requirements?.length}
 		<RequirementsPanel
 			model={d.scene.model}
+			profile={d.scene.profile}
+			comments={allComments}
 			isOn={isReqHighlighted}
 			ontoggle={toggleRequirement}
+			onaddcomment={handleAddComment}
+			onreplycomment={handleReplyComment}
+			onresolvecomment={handleResolveComment}
+			onreopencomment={handleReopenComment}
+			ondeletecomment={handleDeleteComment}
 		/>
 	{/if}
 	{#if d.scene.view.focus?.length}
@@ -859,15 +1085,15 @@
 {/snippet}
 
 {#snippet viewTabs()}
-	{#if views.length + sequences.length > 1}
+	{#if views.length + sequences.length + (hasPlan ? 1 : 0) > 1}
 		<div class="tab-groups">
 			{#if views.length}
 				<div class="tabs" role="tablist" aria-label="Views">
 					{#each views as v (v.id)}
 						<button
 							role="tab"
-							aria-selected={!activeSequence && diagram?.scene.view.id === v.id}
-							class:active={!activeSequence && diagram?.scene.view.id === v.id}
+							aria-selected={!planActive && !activeSequence && diagram?.scene.view.id === v.id}
+							class:active={!planActive && !activeSequence && diagram?.scene.view.id === v.id}
 							title={v.title ?? v.id}
 							onclick={() => openViewTab(v.id)}
 						>{v.id}</button>
@@ -880,12 +1106,24 @@
 					{#each sequences as seq (seq.id)}
 						<button
 							role="tab"
-							aria-selected={activeSequence?.id === seq.id}
-							class:active={activeSequence?.id === seq.id}
+							aria-selected={!planActive && activeSequence?.id === seq.id}
+							class:active={!planActive && activeSequence?.id === seq.id}
 							title={seq.title}
 							onclick={() => openSequenceTab(seq.id)}
 						><span class="seq-glyph" aria-hidden="true">⇅</span> {seq.id}</button>
 					{/each}
+				</div>
+			{/if}
+			{#if hasPlan}
+				<span class="tab-div" aria-hidden="true"></span>
+				<div class="tabs plan-tabs" role="tablist" aria-label="Implementation plan">
+					<button
+						role="tab"
+						aria-selected={planActive}
+						class:active={planActive}
+						title="Implementation plan: waves, artifacts, tests, and gates"
+						onclick={() => openPlanTab()}
+					>Plan</button>
 				</div>
 			{/if}
 		</div>
@@ -906,13 +1144,27 @@
 {/snippet}
 
 {#snippet tourButton()}
+	{#if checked?.model}
+		<button
+			class="comments-btn"
+			class:on={commentsOpen}
+			class:has-open={openCommentCount > 0}
+			onclick={() => {
+				commentsOpen = !commentsOpen;
+				if (commentsOpen) rightCollapsed = false;
+			}}
+			title="Open review comments drawer"
+		>
+			💬 {#if openCommentCount > 0}<span class="cmt-badge">{openCommentCount}</span>{:else}Comments{/if}
+		</button>
+	{/if}
 	{#if activeSequence}
 		<button
 			class="flow-btn"
 			onclick={() => startFlow(activeSequence.id)}
 			title="Animate this sequence on the C4 diagram"
 		>▶ Animate on C4</button>
-	{:else if sequences.length}
+	{:else if sequences.length && !planActive}
 		<button
 			class="flow-btn"
 			class:on={!!flowState}
@@ -920,8 +1172,20 @@
 			title={flowState ? 'Close sequence flow animation (Esc)' : 'Animate sequence data flow on this C4 view'}
 		>{flowState ? '■ Stop flow' : '▶ Flow'}</button>
 	{/if}
-	{#if tours.length}
-		<button class="tour-btn" class:on={!!tourState} onclick={startOrExit} title={tourState ? 'Exit the guided tour (Esc)' : (tours[0].summary ?? tours[0].title)}>{tourState ? '■ Exit tour' : '▶ Tour'}</button>
+	{#if tours.length === 1}
+		<button class="tour-btn" class:plan={tours[0].generated === 'plan'} class:on={!!tourState} onclick={() => toggleTour(tours[0].id)} title={tourState ? 'Exit the guided tour (Esc)' : (tours[0].summary ?? tours[0].title)}>{tourButtonLabel(tours[0])}</button>
+	{:else if tours.length > 1}
+		<div class="tour-group" role="group" aria-label="Guided tours">
+			{#each tours as t (t.id)}
+				<button
+					class="tour-btn"
+					class:plan={t.generated === 'plan'}
+					class:on={tourState?.tour === t.id}
+					onclick={() => toggleTour(t.id)}
+					title={tourState?.tour === t.id ? `Exit ${t.title} (Esc)` : (t.summary ?? t.title)}
+				>{tourButtonLabel(t)}</button>
+			{/each}
+		</div>
 	{/if}
 {/snippet}
 
@@ -951,14 +1215,35 @@
 {#snippet tourCard(cs: NonNullable<ReturnType<typeof currentStep>>, state: TourState, floating: boolean)}
 	<TourCard
 		tour={cs.tour}
+		allTours={tours}
 		index={state.index}
 		exploring={state.exploring}
 		notes={stepNotes}
 		scenarios={stepScenarios(checked?.model ?? {}, cs.step)}
 		requirements={cs.step.generated === 'requirements' ? (checked?.model?.requirements ?? []) : stepRequirements(checked?.model ?? {}, cs.step)}
+		model={checked?.model}
+		plan={checked?.model?.plan}
+		profile={checked?.profile}
+		comments={allComments}
+		{planCumulative}
+		{planShowParallel}
 		satisfiedCounts={reqSatisfiedCounts}
 		isReqOn={isReqHighlighted}
 		ontogglereq={toggleRequirement}
+		onswitchtour={switchTour}
+		onopenplan={hasPlan ? (sid) => openPlanTab(sid) : undefined}
+		onopencomments={() => {
+			commentsOpen = true;
+			rightCollapsed = false;
+		}}
+		ontogglecumulative={(next) => (planCumulative = next)}
+		ontoggleparallel={(next) => (planShowParallel = next)}
+		onhoverids={(ids) => (planHoverIds = ids)}
+		onaddcomment={handleAddComment}
+		onreplycomment={handleReplyComment}
+		onresolvecomment={handleResolveComment}
+		onreopencomment={handleReopenComment}
+		ondeletecomment={handleDeleteComment}
 		{floating}
 		onprev={() => stepBy(-1)}
 		onnext={() => stepBy(1)}
@@ -974,8 +1259,15 @@
 	<Panel
 		diagram={d}
 		{id}
+		comments={allComments}
 		isReqOn={isReqHighlighted}
 		ontogglereq={toggleRequirement}
+		onopenplan={hasPlan ? (tid) => openPlanTab(tid) : undefined}
+		onaddcomment={handleAddComment}
+		onreplycomment={handleReplyComment}
+		onresolvecomment={handleResolveComment}
+		onreopencomment={handleReopenComment}
+		ondeletecomment={handleDeleteComment}
 		onselect={(next) => {
 			if (tourState) touched();
 			picked = !!next;
@@ -1137,7 +1429,22 @@
 					</ul>
 				</div>
 			{/if}
-			{#if activeSequence && seqDiagram}
+			{#if planActive && checked?.model && checked.profile}
+				<PlanView
+					model={checked.model}
+					profile={checked.profile}
+					comments={allComments}
+					selectedId={planSelectedId}
+					onselectitem={selectFromPlan}
+					onspotlightstep={spotlightPlanStep}
+					onstartplantour={tours.some((t) => t.generated === 'plan') ? () => switchTour(tours.find((t) => t.generated === 'plan')!.id) : undefined}
+					onaddcomment={handleAddComment}
+					onreplycomment={handleReplyComment}
+					onresolvecomment={handleResolveComment}
+					onreopencomment={handleReopenComment}
+					ondeletecomment={handleDeleteComment}
+				/>
+			{:else if activeSequence && seqDiagram}
 				<SequenceCanvas
 					bind:this={seqCanvas}
 					bind:zoom
@@ -1148,7 +1455,10 @@
 					onusercamera={() => (readerMoved = true)}
 					onselect={(id) => {
 						seqSelected = id;
-						if (id) rightCollapsed = false;
+						if (id) {
+							commentsOpen = false;
+							rightCollapsed = false;
+						}
 					}}
 				/>
 			{:else if diagram}
@@ -1160,13 +1470,18 @@
 					selected={filter.selected}
 					path={filter.path ?? []}
 					{flowOverlay}
+					{planOverlay}
+					openCommentCounts={openCommentMap}
 					stage={compact ? stage : undefined}
 					onusercamera={() => (readerMoved = true)}
 					onhover={(id) => (filter = { ...filter, hover: id })}
 					onselect={(id) => {
 						if (id !== filter.selected) touched();
 						picked = !!id;
-						if (id) rightCollapsed = false;
+						if (id) {
+							commentsOpen = false;
+							rightCollapsed = false;
+						}
 						filter = { ...filter, selected: id, hover: undefined };
 					}}
 				/>
@@ -1281,8 +1596,38 @@
 			{/if}
 			{#if compact}
 				<div class="stage" bind:this={stage} aria-hidden="true"></div>
-				{#if sheet === 'detail' && activeSequence && seqDiagram && seqSelected}
-					<div class="sheet detail"><SequencePanel diagram={seqDiagram} id={seqSelected} onselect={(next) => (seqSelected = next)} /></div>
+				{#if commentsOpen && checked?.model}
+					<div class="sheet detail">
+						<CommentsDrawer
+							model={checked.model}
+							comments={allComments}
+							liveWriteBack={liveCommentsEnabled}
+							saveState={commentSaveState}
+							saveError={commentSaveError}
+							onnavigate={navigateToCommentTarget}
+							onadd={handleAddComment}
+							onreply={handleReplyComment}
+							onresolve={handleResolveComment}
+							onreopen={handleReopenComment}
+							ondelete={handleDeleteComment}
+							ondownload={downloadModelJson}
+							onclose={() => (commentsOpen = false)}
+						/>
+					</div>
+				{:else if sheet === 'detail' && activeSequence && seqDiagram && seqSelected}
+					<div class="sheet detail">
+						<SequencePanel
+							diagram={seqDiagram}
+							id={seqSelected}
+							comments={allComments}
+							onselect={(next) => (seqSelected = next)}
+							onaddcomment={handleAddComment}
+							onreplycomment={handleReplyComment}
+							onresolvecomment={handleResolveComment}
+							onreopencomment={handleReopenComment}
+							ondeletecomment={handleDeleteComment}
+						/>
+					</div>
 				{:else if sheet === 'detail' && diagram && filter.selected}
 					<div class="sheet detail">{@render details(diagram, filter.selected)}</div>
 				{:else if active && tourState}
@@ -1356,8 +1701,34 @@
 					title="Collapse panel (])"
 					onclick={() => (rightCollapsed = true)}
 				>›</button>
-				{#if activeSequence && seqDiagram && seqSelected}
-					<SequencePanel diagram={seqDiagram} id={seqSelected} onselect={(next) => (seqSelected = next)} />
+				{#if commentsOpen && checked?.model}
+					<CommentsDrawer
+						model={checked.model}
+						comments={allComments}
+						liveWriteBack={liveCommentsEnabled}
+						saveState={commentSaveState}
+						saveError={commentSaveError}
+						onnavigate={navigateToCommentTarget}
+						onadd={handleAddComment}
+						onreply={handleReplyComment}
+						onresolve={handleResolveComment}
+						onreopen={handleReopenComment}
+						ondelete={handleDeleteComment}
+						ondownload={downloadModelJson}
+						onclose={() => (commentsOpen = false)}
+					/>
+				{:else if activeSequence && seqDiagram && seqSelected}
+					<SequencePanel
+						diagram={seqDiagram}
+						id={seqSelected}
+						comments={allComments}
+						onselect={(next) => (seqSelected = next)}
+						onaddcomment={handleAddComment}
+						onreplycomment={handleReplyComment}
+						onresolvecomment={handleResolveComment}
+						onreopencomment={handleReopenComment}
+						ondeletecomment={handleDeleteComment}
+					/>
 				{:else if active && tourState}
 					{@render tourCard(active, tourState, false)}
 					{#if diagram && filter.selected}{@render details(diagram, filter.selected)}{/if}
@@ -1418,6 +1789,49 @@
 	.flow-btn.on {
 		background: #0f766e;
 		color: #fff;
+	}
+	.comments-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-weight: 600;
+	}
+	.tour-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.tour-btn.plan {
+		border-color: #99f6e4;
+		color: #0f766e;
+	}
+	.tour-btn.plan.on {
+		background: #0f766e;
+		border-color: #0f766e;
+		color: #fff;
+	}
+	.comments-btn.has-open {
+		border-color: #f59e0b;
+		background: #fffbeb;
+		color: #92400e;
+	}
+	.comments-btn.on {
+		background: #0f172a;
+		border-color: #0f172a;
+		color: #fff;
+	}
+	.cmt-badge {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 17px;
+		height: 17px;
+		padding: 0 5px;
+		border-radius: 999px;
+		background: #f59e0b;
+		color: #fff;
+		font-size: 11px;
+		font-weight: 700;
 	}
 	.tab-groups {
 		display: flex;

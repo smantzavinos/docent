@@ -1,6 +1,9 @@
 import { viewMembers } from './view.js';
 import { validateTours } from './tours.js';
 import { validateSequences } from './sequences.js';
+import { isDurable, isDurableMutation } from './requirements.js';
+import { validatePlan } from './plan.js';
+import { validateComments } from './comments.js';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import type { Divergence, Element, Model, Part, Profile, ProfileInput, Severity, View } from './types.js';
 import { modelSchema, profileSchema } from './schema.js';
@@ -134,12 +137,44 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 	}
 	const requirementIds = new Set<string>();
 	const reqMax = rules.requirementMaxChars ?? 120;
+	const reqConfig = profile.requirements;
 	for (const r of model.requirements ?? []) {
 		const at = `requirement:${r.id}`;
 		if (requirementIds.has(r.id)) err('duplicate-id', `requirement id "${r.id}" is not unique`, at);
 		requirementIds.add(r.id);
 		if (!r.title.trim()) err('empty-requirement', `requirement "${r.id}" has no text`, at);
 		if (r.title.length > reqMax) lint(rules.textBudget, 'text-budget', `requirement is ${r.title.length} chars (budget ${reqMax}); put the rest in details`, at);
+		if (r.change !== undefined && !profile.changeStates[r.change]) err('unknown-change-state', `change state "${r.change}" is not in the profile`, at);
+		if (isDurable(r)) {
+			if (reqConfig?.categories && r.category && !reqConfig.categories[r.category]) {
+				err('unknown-requirement-category', `requirement category "${r.category}" is not in the profile`, at);
+			}
+			const idPattern = r.category ? reqConfig?.categories?.[r.category]?.idPattern : undefined;
+			if (idPattern) {
+				try {
+					const re = new RegExp(idPattern);
+					const checkId = r.externalId ?? r.id;
+					if (!re.test(checkId)) {
+						lint(
+							rules.requirementIdPattern,
+							'requirement-id-pattern',
+							`requirement "${checkId}" does not match ${r.category} pattern ${idPattern}`,
+							at
+						);
+					}
+				} catch {
+					/* invalid regex in profile is ignored here */
+				}
+			}
+			if (isDurableMutation(r, profile) && reqConfig?.store && !r.target?.trim()) {
+				lint(
+					rules.durableRequirementTarget,
+					'durable-requirement-target',
+					`durable requirement "${r.id}" (${r.change}) has no target path/location for the canonical store`,
+					at
+				);
+			}
+		}
 	}
 	const checkSatisfies = (ids: string[] | undefined, at: string) => {
 		for (const r of ids ?? []) if (!requirementIds.has(r)) err('unknown-ref', `requirement "${r}" is not in the model's requirements`, at);
@@ -311,7 +346,7 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 		if (notation.forbidSiblingChains) siblingChains(model, v, viewMembers(model, profile, v), elements, (m, at) => lint(rules.siblingChains, 'sibling-chain', m, at));
 	}
 
-	// ---- sequences & tours (only when the core model is otherwise sound) --------
+	// ---- sequences, tours, plan & comments (only when the core model is otherwise sound) --------
 	if (!out.some((d) => d.severity === 'error')) {
 		out.push(...validateSequences(model, profile));
 		for (const d of validateTours(model, profile)) {
@@ -319,6 +354,8 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 			else if (d.code === 'requirement-coverage' || d.code === 'missing-requirements') lint(rules.requirementCoverage, d.code, d.message, d.at);
 			else out.push(d);
 		}
+		out.push(...validatePlan(model, profile));
+		out.push(...validateComments(model));
 	}
 	return out;
 }

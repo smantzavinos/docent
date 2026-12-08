@@ -1098,6 +1098,27 @@
 							"derived"
 						]
 					},
+					"persistence": {
+						"enum": [
+							"plan",
+							"durable"
+						]
+					},
+					"change": {
+						"type": "string"
+					},
+					"category": {
+						"type": "string"
+					},
+					"parent": {
+						"type": "string"
+					},
+					"target": {
+						"type": "string"
+					},
+					"externalId": {
+						"type": "string"
+					},
 					"source": {
 						"type": "string"
 					},
@@ -1113,6 +1134,358 @@
 								}
 							}
 						]
+					}
+				}
+			}
+		},
+		"plan": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"summary": {
+					"type": "string"
+				},
+				"steps": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": [
+							"id",
+							"title"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+							},
+							"title": {
+								"type": "string"
+							},
+							"summary": {
+								"type": "string"
+							},
+							"details": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								]
+							},
+							"dependsOn": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"elements": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"relationships": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"contracts": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"artifacts": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"requirements": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"tests": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"doneWhen": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"artifacts": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": [
+							"id",
+							"path"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+							},
+							"path": {
+								"type": "string"
+							},
+							"kind": {
+								"enum": [
+									"migration",
+									"config",
+									"docs",
+									"requirement-doc",
+									"catalog",
+									"rule",
+									"profile",
+									"test-infra",
+									"ci",
+									"other"
+								]
+							},
+							"change": {
+								"type": "string"
+							},
+							"summary": {
+								"type": "string"
+							},
+							"details": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								]
+							}
+						}
+					}
+				},
+				"tests": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": [
+							"id",
+							"title"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+							},
+							"title": {
+								"type": "string"
+							},
+							"layer": {
+								"enum": [
+									"unit",
+									"contract",
+									"integration",
+									"e2e",
+									"manual"
+								]
+							},
+							"spec": {
+								"type": "string"
+							},
+							"change": {
+								"type": "string"
+							},
+							"verifies": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							},
+							"asserts": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"details": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									}
+								]
+							}
+						}
+					}
+				},
+				"gates": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": [
+							"id",
+							"label",
+							"command"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+							},
+							"label": {
+								"type": "string"
+							},
+							"command": {
+								"type": "string"
+							},
+							"scope": {
+								"enum": [
+									"step",
+									"plan",
+									"full"
+								]
+							},
+							"when": {
+								"type": "string"
+							}
+						}
+					}
+				}
+			}
+		},
+		"comments": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"id",
+					"target",
+					"status",
+					"body"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"id": {
+						"type": "string",
+						"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+					},
+					"target": {
+						"type": "object",
+						"required": [
+							"kind"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"kind": {
+								"enum": [
+									"model",
+									"requirement",
+									"scenario",
+									"view",
+									"element",
+									"relationship",
+									"contract",
+									"sequence",
+									"tour",
+									"planStep",
+									"test",
+									"artifact",
+									"gate",
+									"note"
+								]
+							},
+							"id": {
+								"type": "string"
+							},
+							"subId": {
+								"type": "string"
+							}
+						}
+					},
+					"targetLabel": {
+						"type": "string"
+					},
+					"status": {
+						"enum": [
+							"open",
+							"resolved"
+						]
+					},
+					"body": {
+						"type": "string"
+					},
+					"author": {
+						"type": "string"
+					},
+					"createdAt": {
+						"type": "string"
+					},
+					"resolvedAt": {
+						"type": "string"
+					},
+					"resolvedBy": {
+						"type": "string"
+					},
+					"resolution": {
+						"type": "string"
+					},
+					"replies": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": [
+								"body"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"id": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								},
+								"author": {
+									"type": "string"
+								},
+								"createdAt": {
+									"type": "string"
+								},
+								"body": {
+									"type": "string"
+								}
+							}
+						}
 					}
 				}
 			}

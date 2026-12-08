@@ -41,6 +41,17 @@ export function resolveProfile(input?: ProfileInput | Profile | null): Profile {
 		rules: { ...(base?.rules ?? {}), ...(input.rules ?? {}) },
 		divergenceColour: input.divergenceColour ?? base?.divergenceColour ?? '#be123c'
 	};
+	const reqStore = base?.requirements?.store || input.requirements?.store
+		? { ...(base?.requirements?.store ?? {}), ...(input.requirements?.store ?? {}) }
+		: undefined;
+	const reqCats = base?.requirements?.categories || input.requirements?.categories
+		? { ...(base?.requirements?.categories ?? {}), ...(input.requirements?.categories ?? {}) }
+		: undefined;
+	if (reqStore || reqCats) {
+		out.requirements = {};
+		if (reqStore) out.requirements.store = reqStore;
+		if (reqCats) out.requirements.categories = reqCats;
+	}
 	const replaced = new Set<string>(input.replaces ?? []);
 	for (const key of PROFILE_CATALOGS) {
 		Object.assign(out[key], replaced.has(key) ? {} : (base?.[key] ?? {}), (input as Partial<Profile>)[key] ?? {});

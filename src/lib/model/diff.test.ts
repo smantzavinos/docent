@@ -161,6 +161,8 @@ describe('diffModels: what is the same', () => {
 				structure: 0,
 				text: 0,
 				code: 0,
+				plan: 0,
+				comments: 0,
 				presentation: 0,
 				provenance: 0
 			}
@@ -260,6 +262,8 @@ describe('diffModels: elements', () => {
 			structure: 0,
 			text: 2,
 			code: 1,
+			plan: 0,
+			comments: 0,
 			presentation: 1,
 			provenance: 0
 		});
@@ -596,6 +600,8 @@ describe('filterDiff', () => {
 			structure: 2,
 			text: 0,
 			code: 0,
+			plan: 0,
+			comments: 0,
 			presentation: 0,
 			provenance: 0
 		});
@@ -631,7 +637,8 @@ describe('aspect table', () => {
 	type Schema = { properties?: Record<string, Schema>; items?: Schema };
 	const top = modelSchema.properties as unknown as Record<string, Schema>;
 	const element = top.elements.items!.properties!;
-	const collections = ['views', 'elements', 'relationships', 'contracts', 'notes', 'absences', 'proposedPatterns', 'tours', 'sequences', 'scenarios', 'requirements'];
+	const collections = ['views', 'elements', 'relationships', 'contracts', 'notes', 'absences', 'proposedPatterns', 'tours', 'sequences', 'scenarios', 'requirements', 'plan', 'comments'];
+	const planProps = top.plan.properties!;
 	const tables: [keyof typeof ASPECTS, string[]][] = [
 		['model', Object.keys(top).filter((k) => !collections.includes(k))],
 		['element', Object.keys(element)],
@@ -646,7 +653,13 @@ describe('aspect table', () => {
 		['pattern', Object.keys(top.proposedPatterns.items!.properties!)],
 		['scenario', Object.keys(top.scenarios.items!.properties!)],
 		['requirement', Object.keys(top.requirements.items!.properties!)],
-		['sequence', Object.keys(top.sequences.items!.properties!)]
+		['sequence', Object.keys(top.sequences.items!.properties!)],
+		['plan', Object.keys(planProps).filter((k) => !['steps', 'artifacts', 'tests', 'gates'].includes(k))],
+		['planStep', Object.keys(planProps.steps.items!.properties!)],
+		['planArtifact', Object.keys(planProps.artifacts.items!.properties!)],
+		['planTest', Object.keys(planProps.tests.items!.properties!)],
+		['planGate', Object.keys(planProps.gates.items!.properties!)],
+		['comment', Object.keys(top.comments.items!.properties!)]
 	];
 	for (const [table, props] of tables)
 		it(`names every ${table} property in the schema, and nothing else`, () => {

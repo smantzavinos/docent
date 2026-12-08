@@ -1,6 +1,14 @@
 import type { LayoutEngine, LayoutResult, Rect } from '../layout/types.js';
 import type { Model, Note, Profile, Requirement } from '../model/types.js';
-import { detailLines, groupRequirements, isDerived, satisfiedBy } from '../model/requirements.js';
+import {
+	detailLines,
+	durableBadgeLabel,
+	groupRequirementsForReview,
+	isDerived,
+	isDurable,
+	satisfiedBy
+} from '../model/requirements.js';
+import { computePlanWaves } from '../model/plan.js';
 import { FONT_FAMILY, measure, wrap } from '../text/measure.js';
 import { buildDiagram, diagramBodySvg, type Diagram } from './diagram.js';
 import { renderLegendSvg } from './legend.js';
@@ -97,14 +105,14 @@ export async function renderView(model: Model, profile: Profile, options: Render
 		out.push(g(f.svg, { transform: translate(M, y) }));
 		y += f.height;
 		if (options.tour.requirements?.length) {
-			const r = requirementsCard(options.tour.requirements, cardW);
+			const r = requirementsCard(options.tour.requirements, cardW, scene.profile);
 			out.push(g(r.svg, { transform: translate(M, y + 12) }));
 			y += r.height + 12;
 		}
 	} else {
 		// the requirements come first: the design is reviewed against them (DECISIONS 85)
 		if (model.requirements?.length) {
-			const r = requirementsCard(model.requirements, cardW);
+			const r = requirementsCard(model.requirements, cardW, scene.profile);
 			out.push(g(r.svg, { transform: translate(M, y) }));
 			y += r.height + (scene.view.focus?.length ? 12 : 0);
 		}
@@ -193,10 +201,16 @@ export function renderAppendix(d: Diagram): string {
 			return r ? (r.label ?? `${title(r.from)} → ${title(r.to)}`) : id;
 		};
 		lines.push('## Requirements', '');
-		for (const grp of groupRequirements(reqs)) {
+		for (const grp of groupRequirementsForReview(reqs, scene.profile)) {
 			lines.push(`### ${grp.label}`, '');
 			for (const r of grp.items) {
-				lines.push(`- **${r.id}** ${r.title}${isDerived(r) ? ' — *derived: confirm*' : ''}`);
+				const tags: string[] = [];
+				const db = durableBadgeLabel(r, scene.profile);
+				if (db) tags.push(db.toLowerCase());
+				if (r.category) tags.push(r.category);
+				if (isDerived(r)) tags.push('*derived: confirm*');
+				lines.push(`- **${r.id}** ${r.title}${tags.length ? ` — ${tags.join(' · ')}` : ''}`);
+				if (r.target) lines.push(`  - Target: \`${r.target}\``);
 				if (r.source) lines.push(`  - Source: ${r.source}`);
 				for (const t of detailLines(r)) lines.push(`  - ${t}`);
 				const sat = by.get(r.id);
@@ -240,6 +254,51 @@ export function renderAppendix(d: Diagram): string {
 			if (!c) continue;
 			lines.push(`### ${tag} · ${c.title ?? c.id}`, '');
 			for (const [k, v] of Object.entries(c.clauses)) lines.push(`- **${k}:** ${v}`);
+			lines.push('');
+		}
+	}
+	if (scene.model.plan) {
+		const p = scene.model.plan;
+		lines.push('## Implementation plan', '');
+		if (p.summary) lines.push(p.summary, '');
+		const { waves } = computePlanWaves(p.steps ?? []);
+		if (waves.length) {
+			lines.push('### Steps', '');
+			for (const w of waves) {
+				lines.push(`#### Wave ${w.index + 1}${w.steps.length > 1 ? ' (parallel)' : ''}`, '');
+				for (const s of w.steps) {
+					const deps = s.dependsOn?.length ? ` *(after ${s.dependsOn.join(', ')})*` : '';
+					lines.push(`- **${s.id} · ${s.title}**${deps}`);
+					if (s.summary) lines.push(`  - ${s.summary}`);
+					const touched = [...(s.elements ?? []), ...(s.relationships ?? []), ...(s.contracts ?? []), ...(s.artifacts ?? []), ...(s.requirements ?? [])];
+					if (touched.length) lines.push(`  - Touches: ${touched.map((id) => `\`${id}\``).join(', ')}`);
+					if (s.tests?.length) lines.push(`  - Tests: ${s.tests.map((id) => `\`${id}\``).join(', ')}`);
+					for (const dw of s.doneWhen ?? []) lines.push(`  - Done when: ${dw}`);
+				}
+				lines.push('');
+			}
+		}
+		if (p.artifacts?.length) {
+			lines.push('### Non-diagram artifacts', '');
+			for (const a of p.artifacts) {
+				lines.push(`- **${a.id}** \`${a.path}\` (${a.kind ?? 'file'}${a.change ? `, ${a.change}` : ''})${a.summary ? ` — ${a.summary}` : ''}`);
+			}
+			lines.push('');
+		}
+		if (p.tests?.length) {
+			lines.push('### Tests', '');
+			for (const t of p.tests) {
+				lines.push(`- **${t.id}** [${t.layer}] ${t.title}${t.spec ? ` (\`${t.spec}\`)` : ''}`);
+				if (t.verifies?.length) lines.push(`  - Verifies: ${t.verifies.map((id) => `\`${id}\``).join(', ')}`);
+				for (const a of t.asserts ?? []) lines.push(`  - Asserts: ${a}`);
+			}
+			lines.push('');
+		}
+		if (p.gates?.length) {
+			lines.push('### Gates', '');
+			for (const gate of p.gates) {
+				lines.push(`- **${gate.label}** (${gate.scope ?? 'plan'}): \`${gate.command}\`${gate.when ? ` — ${gate.when}` : ''}`);
+			}
 			lines.push('');
 		}
 	}
@@ -290,32 +349,44 @@ function stepCaption(t: TourRender, width: number): { svg: string; height: numbe
 }
 
 const REQ_ACCENT = '#b45309';
+const DURABLE_ACCENT = '#1d4ed8';
 
-/** The requirements, grouped by kind; derived ones carry a DERIVED · CONFIRM tag. */
-export function requirementsCard(reqs: Requirement[], width: number): { svg: string; height: number } {
+/** The requirements, grouped for review; durable & derived ones carry compact badges. */
+export function requirementsCard(reqs: Requirement[], width: number, profile?: Profile): { svg: string; height: number } {
 	const out: string[] = [];
 	const idW = Math.max(28, ...reqs.map((r) => measure(r.id, 12.5, 'b'))) + 12;
-	const tag = 'DERIVED · CONFIRM';
-	const tagW = measure(tag, 9, 'b', 0.08) + 12;
+	const derivedTag = 'DERIVED · CONFIRM';
 	const x0 = 16;
 	const textX = x0 + idW;
 	let y = 26;
-	for (const grp of groupRequirements(reqs)) {
+	for (const grp of groupRequirementsForReview(reqs, profile)) {
 		y += 8;
 		out.push(text(x0, y, grp.label.toUpperCase(), { size: 9, weight: 700, fill: C.muted, letterSpacing: 0.1 }));
 		y += 18;
 		for (const r of grp.items) {
 			const derived = isDerived(r);
-			const fullInner = width - textX - 16;
-			const firstInner = derived ? fullInner - tagW - 10 : fullInner;
-			out.push(text(x0, y, r.id, { size: 12.5, weight: 700, fill: C.ink }));
+			const durableLabel = isDurable(r) ? durableBadgeLabel(r, profile) : undefined;
+			const badges: { label: string; fill: string; stroke: string; color: string; w: number }[] = [];
+			if (durableLabel) {
+				badges.push({ label: durableLabel, fill: '#eff6ff', stroke: DURABLE_ACCENT, color: DURABLE_ACCENT, w: measure(durableLabel, 9, 'b', 0.08) + 12 });
+			}
 			if (derived) {
-				const tx = width - 16 - tagW;
-				out.push(rect(tx, y - 11, tagW, 15, { rx: 2, fill: '#fffbeb', stroke: REQ_ACCENT, 'stroke-width': 1 }));
-				out.push(text(tx + 6, y - 0.5, tag, { size: 9, weight: 700, fill: REQ_ACCENT, letterSpacing: 0.08 }));
+				badges.push({ label: derivedTag, fill: '#fffbeb', stroke: REQ_ACCENT, color: REQ_ACCENT, w: measure(derivedTag, 9, 'b', 0.08) + 12 });
+			}
+			const totalBadgeW = badges.reduce((a, b) => a + b.w, 0) + Math.max(0, badges.length - 1) * 6;
+			const fullInner = width - textX - 16;
+			const firstInner = totalBadgeW > 0 ? fullInner - totalBadgeW - 10 : fullInner;
+			out.push(text(x0, y, r.id, { size: 12.5, weight: 700, fill: C.ink }));
+			let bx = width - 16;
+			for (let bi = badges.length - 1; bi >= 0; bi--) {
+				const b = badges[bi];
+				bx -= b.w;
+				out.push(rect(bx, y - 11, b.w, 15, { rx: 2, fill: b.fill, stroke: b.stroke, 'stroke-width': 1 }));
+				out.push(text(bx + 6, y - 0.5, b.label, { size: 9, weight: 700, fill: b.color, letterSpacing: 0.08 }));
+				bx -= 6;
 			}
 			let titleLines: string[];
-			if (!derived || measure(r.title, 12.5, 'r') <= firstInner) {
+			if (totalBadgeW === 0 || measure(r.title, 12.5, 'r') <= firstInner) {
 				titleLines = wrap(r.title, fullInner, 12.5, 'r', 3);
 			} else {
 				const first = wrap(r.title, firstInner, 12.5, 'r');
@@ -326,8 +397,9 @@ export function requirementsCard(reqs: Requirement[], width: number): { svg: str
 				out.push(text(textX, y, l, { size: 12.5, fill: C.ink }));
 				y += 18;
 			}
-			if (r.source?.trim()) {
-				for (const l of wrap(`Source: ${r.source.trim()}`, fullInner, 11, 'r', 1)) out.push(text(textX, y - 2, l, { size: 11, fill: C.muted }));
+			const subParts = [r.source?.trim() ? `Source: ${r.source.trim()}` : '', r.target?.trim() ? `Target: ${r.target.trim()}` : ''].filter(Boolean);
+			if (subParts.length) {
+				for (const l of wrap(subParts.join(' · '), fullInner, 11, 'r', 1)) out.push(text(textX, y - 2, l, { size: 11, fill: C.muted }));
 				y += 15;
 			}
 			y += 4;

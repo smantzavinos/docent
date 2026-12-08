@@ -17,10 +17,28 @@ import type { Model, Note, Part, Tie } from './types.js';
  * The comparison states facts. Which differences matter is the reader's decision.
  */
 
-export type Aspect = 'structure' | 'text' | 'code' | 'presentation' | 'provenance';
-export const ASPECT_NAMES: Aspect[] = ['structure', 'text', 'code', 'presentation', 'provenance'];
+export type Aspect = 'structure' | 'text' | 'code' | 'plan' | 'comments' | 'presentation' | 'provenance';
+export const ASPECT_NAMES: Aspect[] = ['structure', 'text', 'code', 'plan', 'comments', 'presentation', 'provenance'];
 
-export type ItemKind = 'model' | 'element' | 'relationship' | 'contract' | 'note' | 'absence' | 'pattern' | 'scenario' | 'requirement' | 'sequence' | 'view' | 'tour';
+export type ItemKind =
+	| 'model'
+	| 'element'
+	| 'relationship'
+	| 'contract'
+	| 'note'
+	| 'absence'
+	| 'pattern'
+	| 'scenario'
+	| 'requirement'
+	| 'sequence'
+	| 'plan'
+	| 'planStep'
+	| 'planArtifact'
+	| 'planTest'
+	| 'planGate'
+	| 'comment'
+	| 'view'
+	| 'tour';
 export type DeltaKind = 'added' | 'removed' | 'changed';
 
 export interface FieldDifference {
@@ -64,6 +82,8 @@ export interface ModelDiff {
 const S = 'structure' as const;
 const T = 'text' as const;
 const C = 'code' as const;
+const PL = 'plan' as const;
+const CM = 'comments' as const;
 const P = 'presentation' as const;
 const V = 'provenance' as const;
 
@@ -160,9 +180,50 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		code: C
 	},
 	scenario: { title: T },
-	// the requirement is its statement: rewording it can change what the design must do (DECISIONS 87)
-	requirement: { title: S, kind: S, origin: S, source: T, details: T },
+	// the requirement is its statement: rewording it or changing durability/target can change what the design must do (DECISIONS 87)
+	requirement: {
+		title: S,
+		kind: S,
+		origin: S,
+		persistence: S,
+		change: S,
+		category: S,
+		parent: S,
+		target: S,
+		externalId: S,
+		source: T,
+		details: T
+	},
 	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, steps: S },
+	plan: { summary: T },
+	planStep: {
+		title: T,
+		summary: T,
+		details: T,
+		dependsOn: PL,
+		elements: PL,
+		relationships: PL,
+		contracts: PL,
+		artifacts: PL,
+		requirements: PL,
+		tests: PL,
+		doneWhen: PL
+	},
+	planArtifact: { path: PL, kind: PL, change: PL, summary: T, details: T },
+	planTest: { title: T, layer: PL, spec: PL, change: PL, verifies: PL, asserts: PL, details: T },
+	planGate: { label: T, command: PL, scope: PL, when: T },
+	comment: {
+		target: CM,
+		targetLabel: CM,
+		status: CM,
+		body: CM,
+		author: CM,
+		createdAt: CM,
+		resolvedAt: CM,
+		resolvedBy: CM,
+		resolution: CM,
+		replies: CM
+	},
 	view: {},
 	tour: {}
 };
@@ -181,17 +242,31 @@ const UNORDERED = new Set([
 	'tie.fields',
 	'relationship.views',
 	'note.views',
-	'absence.views'
+	'absence.views',
+	'planStep.dependsOn',
+	'planStep.elements',
+	'planStep.relationships',
+	'planStep.contracts',
+	'planStep.artifacts',
+	'planStep.requirements',
+	'planStep.tests',
+	'planTest.verifies'
 ]);
 
 /** Values a missing property stands for. */
-const DEFAULTS: Record<string, unknown> = { 'element.patternFit': 'full', 'part.patternFit': 'full' };
+const DEFAULTS: Record<string, unknown> = {
+	'element.patternFit': 'full',
+	'part.patternFit': 'full',
+	'requirement.persistence': 'plan'
+};
 
 /** Whether a note is a review item (structure) or a remark (text). */
 const noteAspect = (n: Note | undefined): Aspect => (n?.kind === 'risk' || n?.kind === 'question' ? S : T);
 
 function itemAspect(kind: ItemKind, item: unknown): Aspect {
 	if (kind === 'view' || kind === 'tour') return P;
+	if (kind === 'plan' || kind === 'planStep' || kind === 'planArtifact' || kind === 'planTest' || kind === 'planGate') return PL;
+	if (kind === 'comment') return CM;
 	if (kind === 'note') return noteAspect(item as Note);
 	return S;
 }
@@ -368,6 +443,28 @@ export function diffModels(before: Model, after: Model): ModelDiff {
 	collection('sequence', before.sequences, after.sequences, ids);
 	collection('absence', before.absences, after.absences, ids);
 	collection('note', before.notes, after.notes, noteKeys);
+	if (before.plan?.summary !== after.plan?.summary) {
+		const planFields = compareProperties(
+			'plan',
+			before.plan?.summary !== undefined ? { summary: before.plan.summary } : {},
+			after.plan?.summary !== undefined ? { summary: after.plan.summary } : {},
+			[]
+		);
+		if (planFields.length) {
+			differences.push({
+				kind: 'plan',
+				id: 'plan',
+				change: 'changed',
+				aspects: order(planFields.map((f) => f.aspect)),
+				fields: planFields
+			});
+		}
+	}
+	collection('planStep', before.plan?.steps, after.plan?.steps, ids);
+	collection('planArtifact', before.plan?.artifacts, after.plan?.artifacts, ids);
+	collection('planTest', before.plan?.tests, after.plan?.tests, ids);
+	collection('planGate', before.plan?.gates, after.plan?.gates, ids);
+	collection('comment', before.comments, after.comments, ids);
 	collection('view', before.views, after.views, ids);
 	collection('tour', before.tours, after.tours, ids);
 

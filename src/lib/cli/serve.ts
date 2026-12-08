@@ -1,13 +1,107 @@
 // `docent view`: serve the built offline viewer, feed it one model (+ profile) from disk and
 // live-reload it when either file changes. Dependency-free: node:http + fs.watch + server-sent events.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
-import { createServer, type ServerResponse } from 'node:http';
+import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Ajv } from 'ajv';
+import { modelSchema } from '../model/schema.js';
+import type { Comment } from '../model/types.js';
 
 const API = '/__docent';
+const MAX_COMMENTS_BYTES = 2 * 1024 * 1024;
+const ajv = new Ajv({ allErrors: true, strict: false });
+const validateCommentsArray = ajv.compile({
+	type: 'object',
+	required: ['comments'],
+	additionalProperties: false,
+	properties: { comments: modelSchema.properties.comments }
+});
+
+/** Detect the indentation used by a JSON file so comments-only write-back produces clean diffs. */
+function detectIndent(raw: string): string {
+	for (const line of raw.split('\n')) {
+		const m = line.match(/^(\t+| +)"/);
+		if (m) return m[1];
+	}
+	return '\t';
+}
+
+/**
+ * Validate a comments array against the model schema. Returns an error message when invalid.
+ */
+export function checkCommentsPayload(comments: unknown): string | undefined {
+	if (!validateCommentsArray({ comments })) {
+		const err = validateCommentsArray.errors?.[0];
+		return `invalid comments payload${err?.instancePath ? ` at ${err.instancePath}` : ''}: ${err?.message ?? 'schema mismatch'}`;
+	}
+	return undefined;
+}
+
+/**
+ * Atomically replace only the top-level `comments` field of a model JSON file on disk,
+ * preserving all other keys and existing indentation.
+ */
+export function writeModelComments(file: string, comments: Comment[]): void {
+	const raw = readFileSync(file, 'utf8');
+	let parsed: Record<string, unknown>;
+	try {
+		parsed = JSON.parse(raw) as Record<string, unknown>;
+	} catch (e) {
+		throw new Error(`${file} contains invalid JSON: ${(e as Error).message}`);
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error(`${file} is not a JSON object`);
+	}
+	const indent = detectIndent(raw);
+	const trailingNewline = raw.endsWith('\n') ? '\n' : '';
+	if (comments.length > 0) parsed.comments = comments;
+	else delete parsed.comments;
+
+	const serialized = JSON.stringify(parsed, null, indent) + trailingNewline;
+	const tmp = join(dirname(file), `.${basename(file)}.docent-tmp-${process.pid}-${Date.now()}`);
+	try {
+		writeFileSync(tmp, serialized, 'utf8');
+		renameSync(tmp, file);
+	} catch (e) {
+		try {
+			if (existsSync(tmp)) rmSync(tmp, { force: true });
+		} catch {
+			/* ignore cleanup failure */
+		}
+		throw e;
+	}
+}
+
+function isLoopback(addr: string | undefined): boolean {
+	return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
+	return new Promise((ok, fail) => {
+		const chunks: Buffer[] = [];
+		let total = 0;
+		req.on('data', (chunk: Buffer) => {
+			total += chunk.length;
+			if (total > maxBytes) {
+				req.destroy();
+				fail(Object.assign(new Error('payload too large'), { status: 413 }));
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on('end', () => {
+			try {
+				ok(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+			} catch {
+				fail(Object.assign(new Error('invalid JSON body'), { status: 400 }));
+			}
+		});
+		req.on('error', fail);
+	});
+}
 const MIME: Record<string, string> = {
 	'.html': 'text/html; charset=utf-8',
 	'.js': 'text/javascript; charset=utf-8',
@@ -81,6 +175,7 @@ export function viewerPath(o: { name: string; profile: boolean; tour?: string; s
 	const q = new URLSearchParams({ src: `${API}/model.json` });
 	if (o.profile) q.set('profile', `${API}/profile.json`);
 	q.set('live', `${API}/events`);
+	q.set('comments', `${API}/comments`);
 	q.set('name', o.name);
 	const h = new URLSearchParams();
 	if (o.tour) h.set('tour', o.tour);
@@ -111,11 +206,47 @@ export async function serveViewer(o: ViewOptions): Promise<{ url: string; close:
 		res.end(readFileSync(path));
 	};
 
+	const sendJson = (res: ServerResponse, status: number, payload: unknown) => {
+		res.writeHead(status, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
+		res.end(JSON.stringify(payload));
+	};
+
+	let selfWriteUntil = 0;
+
 	const server = createServer((req, res) => {
 		const url = new URL(req.url ?? '/', 'http://localhost');
 		const p = decodeURIComponent(url.pathname);
 		if (p === `${API}/model.json`) return sendFile(res, file, MIME['.json']);
 		if (p === `${API}/profile.json`) return sendFile(res, profilePathOf(file, o.profile), MIME['.json']);
+		if (p === `${API}/comments`) {
+			if (!isLoopback(req.socket.remoteAddress)) {
+				sendJson(res, 403, { error: 'comments write-back is restricted to localhost' });
+				return;
+			}
+			if (req.method !== 'PATCH') {
+				res.writeHead(405, { allow: 'PATCH', 'content-type': 'text/plain' }).end('method not allowed');
+				return;
+			}
+			void (async () => {
+				try {
+					const body = (await readJsonBody(req, MAX_COMMENTS_BYTES)) as { comments?: unknown };
+					const invalid = checkCommentsPayload(body?.comments);
+					if (invalid) {
+						sendJson(res, 400, { error: invalid });
+						return;
+					}
+					const comments = body.comments as Comment[];
+					selfWriteUntil = Date.now() + 450;
+					writeModelComments(file, comments);
+					selfWriteUntil = Date.now() + 450;
+					sendJson(res, 200, { ok: true, count: comments.length, comments });
+				} catch (err) {
+					const status = (err as { status?: number }).status ?? 500;
+					sendJson(res, status, { error: (err as Error).message });
+				}
+			})();
+			return;
+		}
 		if (p === `${API}/events`) {
 			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
 			res.write('retry: 1000\n\n');
@@ -144,8 +275,10 @@ export async function serveViewer(o: ViewOptions): Promise<{ url: string; close:
 				watch(dirname(path), (_e, name) => {
 					const files = new Set([basename(file), ...[profilePathOf(file, o.profile)].filter((x): x is string => !!x).map((x) => basename(x))]);
 					if (name && !files.has(name.toString())) return;
+					if ((!name || name.toString() === basename(file)) && Date.now() < selfWriteUntil) return;
 					clearTimeout(timer);
 					timer = setTimeout(() => {
+						if (Date.now() < selfWriteUntil) return;
 						o.onChange?.();
 						for (const c of clients) c.write(`event: change\ndata: ${Date.now()}\n\n`);
 					}, 120);

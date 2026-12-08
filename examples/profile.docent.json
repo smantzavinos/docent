@@ -138,5 +138,21 @@
 			"category": "runtime",
 			"arrow": "filled"
 		}
+	},
+	"requirements": {
+		"store": {
+			"kind": "sequence-docs",
+			"location": "docs/requirements/",
+			"docs": "docs/requirements/README.md",
+			"applyHint": "Update the target canonical requirement file(s) after the design is approved."
+		},
+		"categories": {
+			"functional": {
+				"label": "Functional"
+			},
+			"invariant": {
+				"label": "Invariant"
+			}
+		}
 	}
 }

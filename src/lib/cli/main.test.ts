@@ -215,3 +215,127 @@ describe('docent code', () => {
 	}, 60_000);
 });
 
+describe('docent comments & requirements CLI', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'docent-cli-plan-'));
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+	const profilePath = join(dir, 'profile.docent.json');
+	const modelPath = join(dir, 'model.docent.json');
+
+	it('manages comments via add/reply/resolve/reopen/list and enforces --fail-on-open', () => {
+		writeFileSync(
+			profilePath,
+			JSON.stringify(
+				{
+					profileVersion: 0,
+					id: 'p',
+					title: 'P',
+					extends: 'default',
+					requirements: {
+						store: { kind: 'sequence-docs', location: 'docs/requirements/', docs: 'docs/requirements/README.md' },
+						categories: { functional: { label: 'Functional', idPattern: '^FR-[0-9]+$' } }
+					}
+				},
+				null,
+				'\t'
+			)
+		);
+		writeFileSync(
+			modelPath,
+			JSON.stringify(
+				{
+					schemaVersion: 1,
+					profile: './profile.docent.json',
+					title: 'Self-contained sample',
+					requirements: [
+						{ id: 'FR-1', persistence: 'durable', change: 'new', category: 'functional', target: 'docs/requirements/uc-01.md', title: 'Guarded writes only' },
+						{ id: 'FR-2', persistence: 'durable', change: 'reused', category: 'functional', title: 'Existing read path' },
+						{ id: 'R-out', persistence: 'plan', kind: 'out-of-scope', title: 'Batch backfill' }
+					],
+					views: [{ id: 'eng', kind: 'engineering', title: 'Engineering' }],
+					elements: [{ id: 'svc', kind: 'component', title: 'Service', change: 'new', pattern: 'api/mutation', satisfies: ['FR-1', 'FR-2'] }],
+					tours: [{ id: 'review', title: 'Review', steps: [{ id: 's1', title: 'S1', view: 'eng', focus: ['svc'], requirements: ['FR-1', 'FR-2'] }] }],
+					plan: {
+						summary: 'Build service then test.',
+						artifacts: [{ id: 'art-cfg', path: 'config/flags.json', kind: 'config', change: 'modified', summary: 'Enable flag' }],
+						tests: [{ id: 'T1', title: 'Guards write', layer: 'unit', spec: 'src/svc.test.ts', verifies: ['FR-1', 'FR-2'] }],
+						steps: [{ id: 'S1', title: 'Implement service', elements: ['svc'], artifacts: ['art-cfg'], requirements: ['FR-1'], tests: ['T1'] }],
+						gates: [{ id: 'G1', label: 'Unit tests', command: 'pnpm test', scope: 'step' }]
+					}
+				},
+				null,
+				'\t'
+			) + '\n'
+		);
+
+		// Strict validate passes even with open comments once added
+		expect(docent(['comments', modelPath, '--fail-on-open'])).toContain('No matching comments');
+
+		// Add, list, fail-on-open, reply, resolve, reopen
+		expect(docent(['comments', 'add', modelPath, '--target', 'element:svc', '--body', 'Should this be idempotent?', '--author', 'human'])).toContain('added comment c1');
+		// Open comments do NOT fail strict validate
+		docent(['validate', modelPath, '--strict']);
+		// But --fail-on-open exits 1
+		expect(() => docent(['comments', modelPath, '--fail-on-open'])).toThrow();
+
+		const md = docent(['comments', modelPath]);
+		expect(md).toContain('## c1 · `element:svc` — Service');
+		expect(md).toContain('Should this be idempotent?');
+
+		const jsonReport = JSON.parse(docent(['comments', modelPath, '--json']));
+		expect(jsonReport.open).toBe(1);
+		expect(jsonReport.comments[0].resolvedTarget.label).toBe('Service');
+
+		docent(['comments', 'reply', modelPath, 'c1', '--body', 'Yes, keyed by request id.', '--author', 'agent']);
+		docent(['comments', 'resolve', modelPath, 'c1', '--resolution', 'Added idempotency note', '--by', 'agent']);
+		expect(docent(['comments', modelPath, '--fail-on-open'])).toContain('No matching comments');
+		expect(docent(['comments', modelPath, '--resolved'])).toContain('Added idempotency note');
+
+		docent(['comments', 'reopen', modelPath, 'c1']);
+		expect(JSON.parse(docent(['comments', modelPath, '--json'])).open).toBe(1);
+
+		// Requirements manifest CLI (markdown & json)
+		const reqMd = docent(['requirements', modelPath, '--changes']);
+		expect(reqMd).toContain('docs/requirements/uc-01.md');
+		expect(reqMd).toContain('FR-1');
+		expect(reqMd).not.toContain('R-out');
+
+		const reqJson = JSON.parse(docent(['requirements', modelPath, '--json']));
+		expect(reqJson.store.kind).toBe('sequence-docs');
+		expect(reqJson.durableChanges).toHaveLength(1);
+		expect(reqJson.durableReferenced).toHaveLength(1);
+		expect(reqJson.planScoped).toHaveLength(1);
+		expect(reqJson.approvedTargets.map((t: { path: string }) => t.path)).toEqual(['config/flags.json', 'docs/requirements/uc-01.md']);
+
+		// Render appendix includes durable requirement target and implementation plan
+		const outSvg = join(dir, 'eng.svg');
+		docent(['render', modelPath, '--out', outSvg, '--appendix']);
+		const appendix = readFileSync(join(dir, 'eng.appendix.md'), 'utf8');
+		expect(appendix).toContain('## Implementation plan');
+		expect(appendix).toContain('Wave 1');
+		expect(appendix).toContain('config/flags.json');
+		expect(appendix).toContain('docs/requirements/uc-01.md');
+
+		// Static tour export produces separate review/ and plan/ tours, and --tour plan works alone
+		const toursDir = join(dir, 'tours');
+		docent(['tour', modelPath, '--out', toursDir, '--strict']);
+		expect(readFileSync(join(toursDir, 'review', 'tour.md'), 'utf8')).toContain('#tour=review&step=s1');
+		expect(readFileSync(join(toursDir, 'plan', 'tour.md'), 'utf8')).toContain('#tour=plan&step=S1');
+
+		const planOnlyDir = join(dir, 'plan-tour');
+		docent(['tour', modelPath, '--tour', 'plan', '--out', planOnlyDir, '--strict']);
+		expect(readFileSync(join(planOnlyDir, 'tour.md'), 'utf8')).toContain('Implement service');
+
+		// Standalone HTML export supports --tour plan and --step S1
+		const stubViewerDir = join(dir, 'viewer-stub');
+		mkdirSync(stubViewerDir, { recursive: true });
+		writeFileSync(join(stubViewerDir, 'standalone.html'), buildStandaloneHtml({ style: 'body{margin:0}', script: 'window.__ok=1;' }));
+		const planHtml = docent(['export', modelPath, '--tour', 'plan', '--step', 'S1', '--out', '-'], { DOCENT_VIEWER_DIR: stubViewerDir });
+		const planMatch = planHtml.match(new RegExp(`<script type="application/json" id="${STANDALONE_DATA_ID}">([\\s\\S]*?)</script>`));
+		expect(planMatch).not.toBeNull();
+		const planData = JSON.parse(planMatch![1]);
+		expect(planData.tour).toBe('plan');
+		expect(planData.step).toBe('S1');
+	}, 45_000);
+});
+

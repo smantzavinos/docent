@@ -12,22 +12,37 @@
 	"requirements": [
 		{
 			"id": "R1",
+			"persistence": "durable",
+			"change": "new",
+			"category": "functional",
+			"target": "docs/requirements/uc-04-version-wiring.md",
 			"title": "A service version pins the exact contract version it provides or requires",
 			"source": "Integration team"
 		},
 		{
 			"id": "R2",
+			"persistence": "durable",
+			"change": "new",
+			"category": "functional",
+			"target": "docs/requirements/uc-04-version-wiring.md",
 			"title": "The contract page shows which service versions are wired to each contract version",
 			"source": "Integration team"
 		},
 		{
 			"id": "R3",
+			"persistence": "durable",
+			"change": "reused",
+			"category": "invariant",
 			"kind": "constraint",
 			"title": "Released versions are frozen: only draft versions can change their pins",
 			"source": "Release process"
 		},
 		{
 			"id": "R4",
+			"persistence": "durable",
+			"change": "new",
+			"category": "invariant",
+			"target": "docs/requirements/uc-04-version-wiring.md",
 			"kind": "constraint",
 			"origin": "derived",
 			"title": "Every pin write goes through one guarded mutation",
@@ -35,6 +50,7 @@
 		},
 		{
 			"id": "R5",
+			"persistence": "plan",
 			"kind": "out-of-scope",
 			"title": "Migrating the admin CLI off its direct pin writes"
 		}
@@ -871,6 +887,170 @@
 					"body": "The admin CLI writes pins directly; nothing enforces one pin per contract on that path."
 				}
 			]
+		}
+	],
+	"plan": {
+		"summary": "Land the pins schema & migration first, then implement backend APIs and UI components in parallel, followed by CLI compatibility, E2E verification, and canonical requirement doc updates.",
+		"artifacts": [
+			{
+				"id": "art-migration",
+				"path": "migrations/20261208_service_contract_pins.sql",
+				"kind": "migration",
+				"change": "new",
+				"summary": "Create serviceContractPins table with by_service_version and by_contract_version indexes"
+			},
+			{
+				"id": "art-flag",
+				"path": "config/feature-flags.json",
+				"kind": "config",
+				"change": "modified",
+				"summary": "Register versioned-wiring-tab rollout flag"
+			}
+		],
+		"tests": [
+			{
+				"id": "T1",
+				"title": "Wiring guard rejects writes to released service versions and enforces one pin per contract",
+				"layer": "unit",
+				"spec": "src/api/wiringGuard.test.ts",
+				"change": "new",
+				"verifies": ["R1", "R3", "R4", "setPin"],
+				"asserts": [
+					"Draft service version upserts exact contract version pin",
+					"Released service version returns VERSION_RELEASED without modifying rows",
+					"Cross-tenant contract version target is rejected"
+				]
+			},
+			{
+				"id": "T2",
+				"title": "Group re-wire moves all draft pins atomically through the guard",
+				"layer": "integration",
+				"spec": "src/api/groupRewire.test.ts",
+				"change": "new",
+				"verifies": ["R3", "R4"],
+				"asserts": [
+					"Rolls back all pins if any target fails guard validation"
+				]
+			},
+			{
+				"id": "T3",
+				"title": "Wiring tab displays providers and consumers and updates draft pins end to end",
+				"layer": "e2e",
+				"spec": "e2e/uc04-version-wiring.spec.ts",
+				"change": "new",
+				"verifies": ["R1", "R2", "R3"],
+				"asserts": [
+					"Billing v2 draft pin moves from v1.0 to v1.1 and appears on the Wiring tab",
+					"Ledger v1 released pin is rendered read-only"
+				]
+			}
+		],
+		"steps": [
+			{
+				"id": "S1",
+				"title": "Add serviceContractPins table & indexes",
+				"summary": "Create the typed join table and indexes required by both read and write paths.",
+				"elements": ["db", "pins"],
+				"relationships": ["pinContract", "pinService"],
+				"artifacts": ["art-migration"],
+				"doneWhen": [
+					"Migration applies cleanly against a fresh database",
+					"Both by_service_version and by_contract_version indexes exist"
+				]
+			},
+			{
+				"id": "S2",
+				"title": "Implement wiring guard, group re-wire & read query",
+				"summary": "Build the guarded setPin mutation, transactional group re-wire, and tenant-scoped wiring.forVersion query.",
+				"dependsOn": ["S1"],
+				"elements": ["api", "guard", "rewire", "wiringRead"],
+				"relationships": ["guardWrites", "rewireGuard", "readPins"],
+				"contracts": ["setPin"],
+				"tests": ["T1", "T2"],
+				"doneWhen": [
+					"All unit and integration guard tests pass",
+					"setPin contract clauses are enforced"
+				]
+			},
+			{
+				"id": "S3",
+				"title": "Build Wiring tab and version picker UI",
+				"summary": "Wire the new Wiring tab into the version route and detail frame behind the feature flag.",
+				"dependsOn": ["S1"],
+				"elements": ["web", "route", "picker", "page", "tabWiring", "c11", "billing2"],
+				"relationships": ["framePicker", "routeRead", "pickerWrite", "pickerRewire", "b2provides11", "b2provides10", "c11from10", "tabShows"],
+				"artifacts": ["art-flag"],
+				"doneWhen": [
+					"Wiring tab lists providers and consumers",
+					"Released service versions show read-only picker state"
+				]
+			},
+			{
+				"id": "S4",
+				"title": "Update Admin CLI pin schema, run E2E & persist canonical requirements",
+				"summary": "Keep the Admin CLI CSV import compatible with the new table, verify end-to-end flow, and write durable requirements to docs/requirements/uc-04-version-wiring.md.",
+				"dependsOn": ["S2", "S3"],
+				"elements": ["tools", "cli"],
+				"relationships": ["cliWrites"],
+				"requirements": ["R1", "R2", "R4"],
+				"tests": ["T3"],
+				"doneWhen": [
+					"E2E wiring spec passes",
+					"docs/requirements/uc-04-version-wiring.md updated with R1, R2, R4"
+				]
+			}
+		],
+		"gates": [
+			{
+				"id": "G1",
+				"label": "Typecheck & unit tests",
+				"command": "pnpm check && pnpm test",
+				"scope": "step",
+				"when": "After each implementation step"
+			},
+			{
+				"id": "G2",
+				"label": "Wiring E2E suite",
+				"command": "pnpm test:e2e e2e/uc04-version-wiring.spec.ts",
+				"scope": "plan",
+				"when": "Before opening PR"
+			}
+		]
+	},
+	"comments": [
+		{
+			"id": "c1",
+			"target": {
+				"kind": "element",
+				"id": "rewire"
+			},
+			"targetLabel": "Group re-wire",
+			"status": "open",
+			"author": "reviewer",
+			"createdAt": "2026-12-08T10:15:00Z",
+			"body": "Keep group re-wire local to this feature for now rather than promoting it to a shared catalog pattern until a second caller needs it."
+		},
+		{
+			"id": "c2",
+			"target": {
+				"kind": "element",
+				"id": "pins"
+			},
+			"targetLabel": "serviceContractPins",
+			"status": "resolved",
+			"author": "reviewer",
+			"createdAt": "2026-12-08T09:40:00Z",
+			"body": "Do we need an index on contractVersionId for the Wiring tab query?",
+			"replies": [
+				{
+					"author": "author",
+					"createdAt": "2026-12-08T09:52:00Z",
+					"body": "Yes — added by_contract_version index on serviceContractPins and referenced it in readPins and S1."
+				}
+			],
+			"resolvedAt": "2026-12-08T09:55:00Z",
+			"resolvedBy": "reviewer",
+			"resolution": "Added by_contract_version index."
 		}
 	]
 }

@@ -9,7 +9,19 @@ import { stepFilter } from '../viewer/tour.js';
 import { clone, loadExample } from '../test/fixtures.js';
 import { diffModels } from './diff.js';
 import { differenceModel } from './diff-tour.js';
-import { REQUIREMENTS_STEP_ID, groupRequirements, requirementsMarkdown, reviewTours, satisfiedBy, unaddressedRequirements } from './requirements.js';
+import {
+	REQUIREMENTS_STEP_ID,
+	buildRequirementsManifest,
+	formatRequirementsManifestMarkdown,
+	groupRequirements,
+	groupRequirementsForReview,
+	isDurable,
+	isDurableMutation,
+	requirementsMarkdown,
+	reviewTours,
+	satisfiedBy,
+	unaddressedRequirements
+} from './requirements.js';
 import { stepNarration } from './tours.js';
 import type { Model } from './types.js';
 
@@ -245,6 +257,80 @@ describe('requirements: comparing versions', () => {
 		expect(ghostRel?.revision).toBe('removed');
 		expect(ghostRel?.satisfies).toBeUndefined();
 		expect(check(review, profile).ok).toBe(true);
+	});
+});
+
+describe('requirements: plan-local vs durable & profile hooks', () => {
+	const reqProfile = {
+		profileVersion: 0 as const,
+		id: 'with-reqs',
+		title: 'With requirements store',
+		extends: 'default',
+		requirements: {
+			store: { kind: 'sequence-docs', location: 'docs/requirements/', docs: 'docs/requirements/README.md' },
+			categories: {
+				functional: { label: 'Functional', idPattern: '^FR-[0-9]+(\\.[0-9]+)?$' },
+				'non-functional': { label: 'Non-functional', idPattern: '^NFR-[0-9]+$' }
+			}
+		}
+	};
+
+	it('separates durable mutations, existing durable references, and plan framing', () => {
+		const m = clone(base);
+		m.requirements = [
+			{ id: 'FR-1', persistence: 'durable', change: 'reused', category: 'functional', title: 'Save items', source: 'Canonical' },
+			{ id: 'FR-2', persistence: 'durable', change: 'new', category: 'functional', parent: 'UC-1', target: 'docs/requirements/sequences/UC-01.md', title: 'Single guarded write path' },
+			{ id: 'FR-3', persistence: 'durable', change: 'removed', category: 'functional', target: 'docs/requirements/sequences/UC-01.md', title: 'Legacy direct write' },
+			{ id: 'R3', persistence: 'plan', kind: 'out-of-scope', title: 'Deleting items' }
+		];
+		m.elements[1].satisfies = ['FR-1'];
+		m.relationships![0].satisfies = ['FR-2'];
+		m.tours![0].steps[0].requirements = ['FR-1', 'FR-2'];
+
+		const res = check(m, reqProfile);
+		// Retired durable requirement FR-3 does not require a tour step showing it met
+		expect(res.diagnostics).toEqual([]);
+		expect(isDurable(m.requirements[0])).toBe(true);
+		expect(isDurableMutation(m.requirements[0], res.profile)).toBe(false);
+		expect(isDurableMutation(m.requirements[1], res.profile)).toBe(true);
+		expect(isDurable(m.requirements[3])).toBe(false);
+
+		const groups = groupRequirementsForReview(m.requirements, res.profile);
+		expect(groups.map((g) => g.section)).toEqual(['durable-changes', 'durable-existing', 'plan']);
+		expect(groups[0].items.map((r) => r.id)).toEqual(['FR-2', 'FR-3']);
+
+		const manifest = buildRequirementsManifest(res.model!, res.profile!);
+		expect(manifest.durableByTarget).toHaveLength(1);
+		expect(manifest.durableByTarget[0].target).toBe('docs/requirements/sequences/UC-01.md');
+		const md = formatRequirementsManifestMarkdown(manifest, { profile: res.profile });
+		expect(md).toContain('Canonical requirement changes (to persist)');
+		expect(md).toContain('docs/requirements/sequences/UC-01.md');
+		expect(md).toContain('FR-1');
+		expect(md).toContain('R3');
+	});
+
+	it('warns on missing target for durable mutations and mismatched idPattern', () => {
+		const m = clone(base);
+		m.requirements = [
+			{ id: 'BAD-1', persistence: 'durable', change: 'new', category: 'functional', title: 'Missing target and wrong prefix' }
+		];
+		m.elements[1].satisfies = ['BAD-1'];
+		m.relationships![0].satisfies = [];
+		m.tours![0].steps[0].requirements = ['BAD-1'];
+		const res = check(m, reqProfile);
+		expect(res.diagnostics.map((d) => `${d.severity} ${d.code}`).sort()).toEqual([
+			'warning durable-requirement-target',
+			'warning requirement-id-pattern'
+		]);
+	});
+
+	it('rejects unknown requirement category when profile defines categories', () => {
+		const m = clone(base);
+		m.requirements = [{ id: 'FR-1', persistence: 'durable', change: 'reused', category: 'unknown-cat', title: 'Save items' }];
+		m.elements[1].satisfies = ['FR-1'];
+		m.relationships![0].satisfies = [];
+		m.tours![0].steps[0].requirements = ['FR-1'];
+		expect(said(m, reqProfile)).toContain('error unknown-requirement-category');
 	});
 });
 

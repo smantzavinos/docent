@@ -1,15 +1,29 @@
 <script lang="ts">
+	import type { Comment, CommentTarget } from '../model/types.js';
 	import type { SequenceDiagram } from '../render/sequence.js';
 	import { changeStyle } from '../render/node.js';
+	import CommentThread from './CommentThread.svelte';
 
 	let {
 		diagram,
 		id,
-		onselect
+		comments = [],
+		onselect,
+		onaddcomment,
+		onreplycomment,
+		onresolvecomment,
+		onreopencomment,
+		ondeletecomment
 	}: {
 		diagram: SequenceDiagram;
 		id: string;
+		comments?: Comment[];
 		onselect: (id: string | undefined) => void;
+		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		onreplycomment?: (id: string, body: string, author?: string) => void;
+		onresolvecomment?: (id: string, resolution?: string) => void;
+		onreopencomment?: (id: string) => void;
+		ondeletecomment?: (id: string) => void;
 	} = $props();
 
 	const profile = $derived(diagram.profile);
@@ -38,6 +52,21 @@
 	};
 	const contract = $derived(
 		msg?.resolved.contract ? diagram.model.contracts?.find((c) => c.id === msg!.resolved.contract) : undefined
+	);
+	const canComment = $derived(!!(onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment));
+	const commentTarget: CommentTarget | undefined = $derived(
+		participant
+			? { kind: 'element', id: participant.id }
+			: msg
+				? { kind: 'sequence', id: diagram.sequence.id, subId: msg.message.id ?? msg.key }
+				: undefined
+	);
+	const commentTargetLabel = $derived(
+		participant
+			? participant.el.title
+			: msg
+				? `${diagram.sequence.title} · ${msg.resolved.label || `${title(msg.from)} → ${title(msg.to)}`}`
+				: id
 	);
 </script>
 
@@ -155,6 +184,19 @@
 					: `${msg.rel.divergence.id}${msg.rel.divergence.text ? ` — ${msg.rel.divergence.text}` : ''}`}
 			</p>
 		{/if}
+	{/if}
+
+	{#if canComment && commentTarget}
+		<CommentThread
+			target={commentTarget}
+			targetLabel={commentTargetLabel}
+			{comments}
+			onadd={onaddcomment!}
+			onreply={onreplycomment!}
+			onresolve={onresolvecomment!}
+			onreopen={onreopencomment!}
+			ondelete={ondeletecomment!}
+		/>
 	{/if}
 </aside>
 

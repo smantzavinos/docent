@@ -386,8 +386,137 @@ export const modelSchema = {
 					title: text,
 					kind: { enum: ['requirement', 'constraint', 'out-of-scope', 'assumption'] },
 					origin: { enum: ['stated', 'derived'] },
+					persistence: { enum: ['plan', 'durable'] },
+					change: text,
+					category: text,
+					parent: text,
+					target: text,
+					externalId: text,
 					source: text,
 					details: textOrLines
+				}
+			}
+		},
+		plan: {
+			type: 'object',
+			additionalProperties: false,
+			properties: {
+				summary: text,
+				steps: {
+					type: 'array',
+					items: {
+						type: 'object',
+						required: ['id', 'title'],
+						additionalProperties: false,
+						properties: {
+							id,
+							title: text,
+							summary: text,
+							details: textOrLines,
+							dependsOn: { type: 'array', items: id },
+							elements: { type: 'array', items: id },
+							relationships: { type: 'array', items: id },
+							contracts: { type: 'array', items: id },
+							artifacts: { type: 'array', items: id },
+							requirements: { type: 'array', items: id },
+							tests: { type: 'array', items: id },
+							doneWhen: { type: 'array', items: text }
+						}
+					}
+				},
+				artifacts: {
+					type: 'array',
+					items: {
+						type: 'object',
+						required: ['id', 'path'],
+						additionalProperties: false,
+						properties: {
+							id,
+							path: text,
+							kind: { enum: ['migration', 'config', 'docs', 'requirement-doc', 'catalog', 'rule', 'profile', 'test-infra', 'ci', 'other'] },
+							change: text,
+							summary: text,
+							details: textOrLines
+						}
+					}
+				},
+				tests: {
+					type: 'array',
+					items: {
+						type: 'object',
+						required: ['id', 'title'],
+						additionalProperties: false,
+						properties: {
+							id,
+							title: text,
+							layer: { enum: ['unit', 'contract', 'integration', 'e2e', 'manual'] },
+							spec: text,
+							change: text,
+							verifies: { type: 'array', items: id },
+							asserts: { type: 'array', items: text },
+							details: textOrLines
+						}
+					}
+				},
+				gates: {
+					type: 'array',
+					items: {
+						type: 'object',
+						required: ['id', 'label', 'command'],
+						additionalProperties: false,
+						properties: {
+							id,
+							label: text,
+							command: text,
+							scope: { enum: ['step', 'plan', 'full'] },
+							when: text
+						}
+					}
+				}
+			}
+		},
+		comments: {
+			type: 'array',
+			items: {
+				type: 'object',
+				required: ['id', 'target', 'status', 'body'],
+				additionalProperties: false,
+				properties: {
+					id,
+					target: {
+						type: 'object',
+						required: ['kind'],
+						additionalProperties: false,
+						properties: {
+							kind: {
+								enum: ['model', 'requirement', 'scenario', 'view', 'element', 'relationship', 'contract', 'sequence', 'tour', 'planStep', 'test', 'artifact', 'gate', 'note']
+							},
+							id: text,
+							subId: text
+						}
+					},
+					targetLabel: text,
+					status: { enum: ['open', 'resolved'] },
+					body: text,
+					author: text,
+					createdAt: text,
+					resolvedAt: text,
+					resolvedBy: text,
+					resolution: text,
+					replies: {
+						type: 'array',
+						items: {
+							type: 'object',
+							required: ['body'],
+							additionalProperties: false,
+							properties: {
+								id,
+								author: text,
+								createdAt: text,
+								body: text
+							}
+						}
+					}
 				}
 			}
 		}
@@ -499,6 +628,31 @@ export const profileSchema = {
 				direction
 			}
 		}),
+		requirements: {
+			type: 'object',
+			additionalProperties: false,
+			properties: {
+				categories: record({
+					type: 'object',
+					required: ['label'],
+					additionalProperties: false,
+					properties: {
+						label: text,
+						idPattern: text
+					}
+				}),
+				store: {
+					type: 'object',
+					additionalProperties: false,
+					properties: {
+						kind: text,
+						location: text,
+						docs: text,
+						applyHint: text
+					}
+				}
+			}
+		},
 		rules: {
 			type: 'object',
 			additionalProperties: false,
@@ -512,6 +666,10 @@ export const profileSchema = {
 				missingPattern: severity,
 				unlinkedSequenceMessage: severity,
 				requirementCoverage: severity,
+				durableRequirementTarget: severity,
+				requirementIdPattern: severity,
+				planCoverage: severity,
+				testCoverage: severity,
 				titleMaxChars: { type: 'integer' },
 				subtitleMaxChars: { type: 'integer' },
 				labelMaxChars: { type: 'integer' },
