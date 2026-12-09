@@ -1,6 +1,6 @@
 # docent — Plan
 
-**Status:** phase 3+ built; self-contained plans (implementation order, durable requirements, inline review comments) tracked in [`PLAN_SELF_CONTAINED.md`](PLAN_SELF_CONTAINED.md) · **Date:** 2026-12-08
+**Status:** phase 3+ built; self-contained plans (`v0.3.0`) in [`PLAN_SELF_CONTAINED.md`](PLAN_SELF_CONTAINED.md); requirement trace trees, E2E test scripts & `docent tests` (`v0.4.0`) planned in [`PLAN_TRACE_AND_TESTS.md`](PLAN_TRACE_AND_TESTS.md) · **Date:** 2026-12-08
 
 ## Goal
 
