@@ -390,6 +390,7 @@ export const modelSchema = {
 					change: text,
 					category: text,
 					parent: text,
+					parents: { type: 'array', items: text },
 					target: text,
 					externalId: text,
 					source: text,
@@ -452,8 +453,29 @@ export const modelSchema = {
 							layer: { enum: ['unit', 'contract', 'integration', 'e2e', 'manual'] },
 							spec: text,
 							change: text,
+							testCaseId: text,
+							testNames: { type: 'array', items: text },
 							verifies: { type: 'array', items: id },
+							preconditions: { type: 'array', items: text },
+							steps: {
+								type: 'array',
+								items: {
+									anyOf: [
+										text,
+										{
+											type: 'object',
+											required: ['action'],
+											additionalProperties: false,
+											properties: {
+												action: text,
+												expect: text
+											}
+										}
+									]
+								}
+							},
 							asserts: { type: 'array', items: text },
+							evidence: { type: 'array', items: text },
 							details: textOrLines
 						}
 					}
@@ -638,7 +660,9 @@ export const profileSchema = {
 					additionalProperties: false,
 					properties: {
 						label: text,
-						idPattern: text
+						idPattern: text,
+						allowedParents: { type: 'array', items: text },
+						verifiable: { type: 'boolean' }
 					}
 				}),
 				store: {
@@ -668,6 +692,8 @@ export const profileSchema = {
 				requirementCoverage: severity,
 				durableRequirementTarget: severity,
 				requirementIdPattern: severity,
+				requirementHierarchy: severity,
+				illegalTestTrace: severity,
 				planCoverage: severity,
 				testCoverage: severity,
 				titleMaxChars: { type: 'integer' },

@@ -11,10 +11,19 @@
 	},
 	"requirements": [
 		{
+			"id": "UC-04",
+			"persistence": "durable",
+			"change": "reused",
+			"category": "useCase",
+			"title": "Manage version-pinned event contract wiring between services",
+			"source": "Platform architecture"
+		},
+		{
 			"id": "R1",
 			"persistence": "durable",
 			"change": "new",
 			"category": "functional",
+			"parent": "UC-04",
 			"target": "docs/requirements/uc-04-version-wiring.md",
 			"title": "A service version pins the exact contract version it provides or requires",
 			"source": "Integration team"
@@ -24,6 +33,7 @@
 			"persistence": "durable",
 			"change": "new",
 			"category": "functional",
+			"parent": "UC-04",
 			"target": "docs/requirements/uc-04-version-wiring.md",
 			"title": "The contract page shows which service versions are wired to each contract version",
 			"source": "Integration team"
@@ -33,6 +43,7 @@
 			"persistence": "durable",
 			"change": "reused",
 			"category": "invariant",
+			"parent": "UC-04",
 			"kind": "constraint",
 			"title": "Released versions are frozen: only draft versions can change their pins",
 			"source": "Release process"
@@ -42,6 +53,7 @@
 			"persistence": "durable",
 			"change": "new",
 			"category": "invariant",
+			"parent": "UC-04",
 			"target": "docs/requirements/uc-04-version-wiring.md",
 			"kind": "constraint",
 			"origin": "derived",
@@ -914,12 +926,18 @@
 				"layer": "unit",
 				"spec": "src/api/wiringGuard.test.ts",
 				"change": "new",
+				"testNames": [
+					"upserts exact contract version pin on draft service version",
+					"rejects writes to released service version with VERSION_RELEASED",
+					"rejects cross-tenant contract version targets"
+				],
 				"verifies": ["R1", "R3", "R4", "setPin"],
 				"asserts": [
 					"Draft service version upserts exact contract version pin",
 					"Released service version returns VERSION_RELEASED without modifying rows",
 					"Cross-tenant contract version target is rejected"
-				]
+				],
+				"evidence": ["Vitest unit test log"]
 			},
 			{
 				"id": "T2",
@@ -927,22 +945,47 @@
 				"layer": "integration",
 				"spec": "src/api/groupRewire.test.ts",
 				"change": "new",
+				"testNames": [
+					"rolls back all draft pins when any target fails guard validation"
+				],
 				"verifies": ["R3", "R4"],
 				"asserts": [
 					"Rolls back all pins if any target fails guard validation"
-				]
+				],
+				"evidence": ["Integration test log"]
 			},
 			{
 				"id": "T3",
 				"title": "Wiring tab displays providers and consumers and updates draft pins end to end",
 				"layer": "e2e",
+				"testCaseId": "TC-UC04-01",
 				"spec": "e2e/uc04-version-wiring.spec.ts",
 				"change": "new",
+				"testNames": ["uc04-wiring-draft-update-and-released-freeze"],
 				"verifies": ["R1", "R2", "R3"],
+				"preconditions": [
+					"Feature flag versioned-wiring-tab enabled",
+					"Seeded tenant with Billing v2 (draft, pinned to v1.0), Ledger v1 (released, pinned to v1.0), and contract v1.1"
+				],
+				"steps": [
+					{
+						"action": "Open Contract v1.0 page and select the Wiring tab",
+						"expect": "Billing v2 appears under Providers and Ledger v1 appears under Consumers"
+					},
+					{
+						"action": "Open Billing v2 (draft) version picker and re-pin from v1.0 to v1.1, then save",
+						"expect": "setPin succeeds, Contract v1.1 Wiring tab lists Billing v2, and Contract v1.0 no longer lists Billing v2"
+					},
+					{
+						"action": "Open Ledger v1 (released) row on the Wiring tab",
+						"expect": "Version picker is disabled/read-only and no pin write request can be submitted"
+					}
+				],
 				"asserts": [
 					"Billing v2 draft pin moves from v1.0 to v1.1 and appears on the Wiring tab",
 					"Ledger v1 released pin is rendered read-only"
-				]
+				],
+				"evidence": ["Playwright pass log", "E2E .webm recording"]
 			}
 		],
 		"steps": [

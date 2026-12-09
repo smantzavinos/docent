@@ -1,4 +1,5 @@
 import { isDurableMutation, mustBeAddressed } from './requirements.js';
+import { computeTransitivelyVerified, isCategoryVerifiable, requirementChildrenMap } from './trace.js';
 import {
 	PLAN_OVERVIEW_STEP_ID,
 	PLAN_SHIP_STEP_ID,
@@ -154,26 +155,38 @@ export interface TestCoverageReport {
 }
 
 /**
- * Verification coverage across `plan.tests[]`: every addressed requirement/constraint and every
- * scenario should be listed in at least one test's `verifies`.
+ * Verification coverage across `plan.tests[]`: every addressed leaf verifiable requirement/constraint
+ * and every scenario should be listed in at least one test's `verifies`. Decomposed ancestor
+ * requirements are covered transitively once every active child requirement is verified.
  */
 export function testCoverage(model: Model, profile: Profile): TestCoverageReport {
-	const verified = new Set((model.plan?.tests ?? []).flatMap((t) => t.verifies ?? []));
+	const directVerified = new Set((model.plan?.tests ?? []).flatMap((t) => t.verifies ?? []));
+	const transitiveVerified = computeTransitivelyVerified(model, profile);
+	const childrenMap = requirementChildrenMap(model.requirements ?? []);
 	const expected: TestCoverageReport['expected'] = [];
 	const covered: TestCoverageReport['covered'] = [];
 	const uncovered: TestCoverageReport['uncovered'] = [];
 
-	const add = (item: { kind: 'requirement' | 'scenario'; id: string; label: string }) => {
+	const add = (item: { kind: 'requirement' | 'scenario'; id: string; label: string }, isCovered: boolean) => {
 		expected.push(item);
-		if (verified.has(item.id)) covered.push(item);
+		if (isCovered) covered.push(item);
 		else uncovered.push(item);
 	};
 
 	for (const r of model.requirements ?? []) {
-		if (mustBeAddressed(r, profile)) add({ kind: 'requirement', id: r.id, label: r.title });
+		if (!mustBeAddressed(r, profile)) continue;
+		const kids = childrenMap.get(r.id) ?? [];
+		// Decomposed ancestors (including non-verifiable intermediate layers like FR -> DR) are covered transitively
+		if (kids.length > 0) {
+			if (transitiveVerified.has(r.id)) continue;
+			// If a non-verifiable ancestor has children, coverage gaps will be reported on its uncovered leaf children
+			if (!isCategoryVerifiable(r.category, profile)) continue;
+			continue;
+		}
+		add({ kind: 'requirement', id: r.id, label: r.title }, transitiveVerified.has(r.id));
 	}
 	for (const s of model.scenarios ?? []) {
-		add({ kind: 'scenario', id: s.id, label: s.title });
+		add({ kind: 'scenario', id: s.id, label: s.title }, directVerified.has(s.id));
 	}
 	return { expected, covered, uncovered };
 }
@@ -222,16 +235,37 @@ export function validatePlan(model: Model, profile: Profile): Diagnostic[] {
 		checkChange(a.change, at);
 	}
 
+	const reqById = new Map((model.requirements ?? []).map((r) => [r.id, r]));
+	const verifiableCats = Object.entries(profile.requirements?.categories ?? {})
+		.filter(([, def]) => def.verifiable !== false)
+		.map(([id]) => id);
+
 	for (const t of plan.tests ?? []) {
 		const at = `test:${t.id}`;
 		if (!t.title.trim()) err('empty-test', `test "${t.id}" has no title`, at);
 		checkChange(t.change, at);
+		for (let i = 0; i < (t.steps ?? []).length; i++) {
+			const st = t.steps![i];
+			const action = typeof st === 'string' ? st : st.action;
+			if (!action.trim()) err('empty-test-step', `test "${t.id}" step ${i + 1} has an empty action`, at);
+		}
 		const seen = new Set<string>();
 		for (const ref of t.verifies ?? []) {
 			if (seen.has(ref)) err('duplicate-id', `test "${t.id}" lists "${ref}" twice in verifies`, at);
 			seen.add(ref);
 			if (!requirements.has(ref) && !scenarios.has(ref) && !contracts.has(ref) && !elements.has(ref) && !relationships.has(ref)) {
 				err('unknown-ref', `test "${t.id}" verifies unknown id "${ref}"`, at);
+				continue;
+			}
+			const req = reqById.get(ref);
+			if (req && !isCategoryVerifiable(req.category, profile)) {
+				const hint = verifiableCats.length ? ` (trace to ${verifiableCats.join(', ')} instead)` : '';
+				lint(
+					rules.illegalTestTrace ?? 'error',
+					'illegal-test-trace',
+					`test "${t.id}" cannot trace directly to "${req.id}" because category "${req.category}" is marked non-verifiable in the profile${hint}`,
+					at
+				);
 			}
 		}
 	}

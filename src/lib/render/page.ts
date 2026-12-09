@@ -9,6 +9,7 @@ import {
 	satisfiedBy
 } from '../model/requirements.js';
 import { computePlanWaves } from '../model/plan.js';
+import { normalizeTestStep } from '../model/trace.js';
 import { FONT_FAMILY, measure, wrap } from '../text/measure.js';
 import { buildDiagram, diagramBodySvg, type Diagram } from './diagram.js';
 import { renderLegendSvg } from './legend.js';
@@ -288,9 +289,22 @@ export function renderAppendix(d: Diagram): string {
 		if (p.tests?.length) {
 			lines.push('### Tests', '');
 			for (const t of p.tests) {
-				lines.push(`- **${t.id}** [${t.layer}] ${t.title}${t.spec ? ` (\`${t.spec}\`)` : ''}`);
+				const meta = [t.layer, t.change, t.testCaseId].filter(Boolean).join(' · ');
+				lines.push(`- **${t.id}**${meta ? ` [${meta}]` : ''} ${t.title}${t.spec ? ` (\`${t.spec}\`)` : ''}`);
+				if (t.testNames?.length) lines.push(`  - Test names: ${t.testNames.map((n) => `\`${n}\``).join(', ')}`);
 				if (t.verifies?.length) lines.push(`  - Verifies: ${t.verifies.map((id) => `\`${id}\``).join(', ')}`);
+				if (t.preconditions?.length) {
+					lines.push('  - Preconditions:');
+					for (const pre of t.preconditions) lines.push(`    - ${pre}`);
+				}
+				if (t.steps?.length) {
+					lines.push('  - Script:');
+					t.steps.map(normalizeTestStep).forEach((st, i) => {
+						lines.push(`    ${i + 1}. ${st.action}${st.expect ? ` → *Expect:* ${st.expect}` : ''}`);
+					});
+				}
 				for (const a of t.asserts ?? []) lines.push(`  - Asserts: ${a}`);
+				if (t.evidence?.length) lines.push(`  - Evidence: ${t.evidence.join(', ')}`);
 			}
 			lines.push('');
 		}

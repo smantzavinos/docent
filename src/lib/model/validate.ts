@@ -1,7 +1,8 @@
 import { viewMembers } from './view.js';
 import { validateTours } from './tours.js';
 import { validateSequences } from './sequences.js';
-import { isDurable, isDurableMutation } from './requirements.js';
+import { isDurable, isDurableMutation, requirementChangeStyle, requirementParents } from './requirements.js';
+import { findRequirementCycles } from './trace.js';
 import { validatePlan } from './plan.js';
 import { validateComments } from './comments.js';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
@@ -173,6 +174,52 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 					`durable requirement "${r.id}" (${r.change}) has no target path/location for the canonical store`,
 					at
 				);
+			}
+		}
+	}
+	const reqById = new Map((model.requirements ?? []).map((r) => [r.id, r]));
+	const reqCycles = findRequirementCycles(model.requirements ?? []);
+	if (reqCycles.length) {
+		err('requirement-cycle', `requirement parent links contain a cycle involving: ${reqCycles.join(', ')}`, `requirement:${reqCycles[0]}`);
+	}
+	if (reqConfig?.categories) {
+		for (const r of model.requirements ?? []) {
+			const at = `requirement:${r.id}`;
+			if (!r.category) continue;
+			const catDef = reqConfig.categories[r.category];
+			if (!catDef || catDef.allowedParents === undefined) continue;
+			const parents = requirementParents(r);
+			const style = requirementChangeStyle(r, profile);
+			if (catDef.allowedParents.length === 0) {
+				if (parents.length > 0) {
+					lint(
+						rules.requirementHierarchy,
+						'requirement-hierarchy',
+						`root category "${r.category}" requirement "${r.id}" should not declare parent(s): ${parents.join(', ')}`,
+						at
+					);
+				}
+				continue;
+			}
+			if (parents.length === 0 && style !== 'reused') {
+				lint(
+					rules.requirementHierarchy,
+					'requirement-hierarchy',
+					`requirement "${r.id}" (${r.category}) has no parent; expected a parent in: ${catDef.allowedParents.join(', ')}`,
+					at
+				);
+			}
+			for (const pid of parents) {
+				const parentReq = reqById.get(pid);
+				if (!parentReq || !parentReq.category) continue;
+				if (!catDef.allowedParents.includes(parentReq.category)) {
+					lint(
+						rules.requirementHierarchy,
+						'requirement-hierarchy',
+						`requirement "${r.id}" (${r.category}) traces to "${pid}" (${parentReq.category}), but allowed parents for "${r.category}" are: ${catDef.allowedParents.join(', ')}`,
+						at
+					);
+				}
 			}
 		}
 	}

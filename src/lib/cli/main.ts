@@ -7,7 +7,8 @@ import { validateModelSchema, validateProfile, validateProfileSchema, type Diagn
 import { resolveProfile } from '../profile/resolve.js';
 import { ASPECT_NAMES, describeField, diffModels, filterDiff, type Aspect } from '../model/diff.js';
 import { differenceModel } from '../model/diff-tour.js';
-import type { Model, ProfileInput } from '../model/types.js';
+import type { Model, PlanTestLayer, ProfileInput } from '../model/types.js';
+import { buildTestManifest, formatTestManifestMarkdown } from '../model/trace.js';
 import { renderView } from '../render/page.js';
 import { renderSequence } from '../render/sequence.js';
 import { exportTour } from '../render/tour-export.js';
@@ -56,6 +57,7 @@ Usage:
   docent comments resolve <model.json> <commentId> [--resolution text] [--by name]
   docent comments reopen <model.json> <commentId>
   docent requirements <model.json> [--profile p.json] [--durable | --plan | --changes] [--json | --markdown]
+  docent tests    <model.json> [--profile p.json] [--layer unit|contract|integration|e2e|manual] [--change state] [--json | --markdown]
   docent profile  [profile.json]
   docent guide
   docent schema   [model | profile]
@@ -95,8 +97,12 @@ comments  Lists, queries, or updates inline review comments stored in a model. D
           only the model's top-level "comments" field atomically.
 requirements
           Lists requirements separated into durable canonical changes, durable references, and
-          plan-local framing. Filters: --durable, --plan, --changes. Output: --markdown (default)
-          or --json (includes profile store metadata and approved non-code file targets).
+          plan-local framing (including upward parent ancestry chains). Filters: --durable, --plan,
+          --changes. Output: --markdown (default) or --json (includes profile store metadata and
+          approved non-code file targets).
+tests     Lists planned verification tests ("plan.tests[]"), including requirement ancestry,
+          unit test names, E2E preconditions/numbered steps/evidence, and uncovered gaps. Filters:
+          --layer (unit|contract|integration|e2e|manual), --change. Output: --markdown (default) or --json.
 profile   Prints a profile as docent reads it, as JSON: the file with the default profile merged in
           when it extends it, or the default profile when no file is given. Exit 1 on errors.
 guide     Prints the authoring reference: how to write a model, with one complete example.
@@ -133,7 +139,9 @@ function parse(argv: string[]): Args {
 		'body',
 		'author',
 		'resolution',
-		'by'
+		'by',
+		'layer',
+		'change'
 	];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
@@ -243,6 +251,7 @@ async function main(argv: string[]): Promise<number> {
 	if (cmd === 'diff') return diff(file, other, flags);
 	if (cmd === 'comments') return commentsCmd(file, other, third, flags);
 	if (cmd === 'requirements') return requirementsCmd(file, flags);
+	if (cmd === 'tests') return testsCmd(file, flags);
 	if (cmd === 'code' && isProfileFile(readJson(file))) return patternCode(file, flags);
 	const { modelJson, profileJson } = load(file, flags.get('profile'));
 	const result = check(modelJson, profileJson);
@@ -698,6 +707,37 @@ function requirementsCmd(file: string, flags: Map<string, string | true>): numbe
 	}
 
 	process.stdout.write(formatRequirementsManifestMarkdown(manifest, { filter, profile }));
+	return 0;
+}
+
+const VALID_TEST_LAYERS = new Set<PlanTestLayer>(['unit', 'contract', 'integration', 'e2e', 'manual']);
+
+function testsCmd(file: string, flags: Map<string, string | true>): number {
+	const { modelJson, profileJson } = load(file, flags.get('profile'));
+	const result = check(modelJson, profileJson);
+	const errors = result.diagnostics.filter((d) => d.severity === 'error');
+	if (errors.length || !result.model || !result.profile) {
+		printDiagnostics(file, errors);
+		console.error(`${file}: cannot list tests (${errors.length} error(s))`);
+		return 1;
+	}
+	const layerRaw = typeof flags.get('layer') === 'string' ? (flags.get('layer') as string) : undefined;
+	if (layerRaw && !VALID_TEST_LAYERS.has(layerRaw as PlanTestLayer)) {
+		console.error(`unknown --layer "${layerRaw}" (expected: ${[...VALID_TEST_LAYERS].join(', ')})`);
+		return 1;
+	}
+	const change = typeof flags.get('change') === 'string' ? (flags.get('change') as string) : undefined;
+	const manifest = buildTestManifest(result.model, result.profile, {
+		...(layerRaw ? { layer: layerRaw as PlanTestLayer } : {}),
+		...(change ? { change } : {})
+	});
+
+	if (flags.has('json')) {
+		process.stdout.write(JSON.stringify({ model: file, ...manifest }, null, '\t') + '\n');
+		return 0;
+	}
+
+	process.stdout.write(formatTestManifestMarkdown(manifest));
 	return 0;
 }
 

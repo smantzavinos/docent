@@ -1,6 +1,6 @@
 # docent — Implementation Plan: Requirement Trace Trees, E2E Test Scripts & Test Manifest (`v0.4.0`)
 
-**Status:** Planned · **Date:** 2026-12-08 · **Target Release:** `0.4.0` (strictly additive on `schemaVersion: 1`, `profileVersion: 0`)
+**Status:** Implemented (`v0.4.0`) · **Date:** 2026-12-08 · **Release:** `0.4.0` (strictly additive on `schemaVersion: 1`, `profileVersion: 0`)
 
 > **Companion vision:** `engineering-agents/docs/approaches/plan_to_pr_conformance_vision.md`
 > **Prior milestone (shipped in `v0.3.0`):** [`PLAN_SELF_CONTAINED.md`](PLAN_SELF_CONTAINED.md)

@@ -27,6 +27,7 @@
 	import Panel from './Panel.svelte';
 	import TourCard from './TourCard.svelte';
 	import PlanView from './PlanView.svelte';
+	import TraceTreeView from './TraceTreeView.svelte';
 	import CommentsDrawer from './CommentsDrawer.svelte';
 	import { stepScenarios } from '../model/tours.js';
 	import { reviewTours, satisfiedBy, stepRequirements } from '../model/requirements.js';
@@ -88,6 +89,8 @@
 	let sequenceId: string | undefined = $state(init.sequenceId);
 	/** Active Plan tab flag; shows the Stage-2 implementation plan view. */
 	let planActive = $state(params.get('tab') === 'plan');
+	/** Active Trace tab flag; shows the end-to-end requirement traceability tree view. */
+	let traceActive = $state(params.get('tab') === 'trace');
 	let planSelectedId: string | undefined = $state();
 	/** Right-side review comments drawer toggle. */
 	let commentsOpen = $state(false);
@@ -152,6 +155,7 @@
 	const views = $derived(checked?.model?.views ?? []);
 	const sequences = $derived(checked?.model?.sequences ?? []);
 	const hasPlan = $derived(!!checked?.model?.plan);
+	const hasRequirements = $derived(!!checked?.model?.requirements?.length);
 	const allComments = $derived(checked?.model?.comments ?? []);
 	const openCommentCount = $derived(openComments(allComments).length);
 	const openCommentMap = $derived(openCommentCounts(allComments));
@@ -251,7 +255,7 @@
 	/** What the one sheet of the compact layout shows, if anything. */
 	const sheet = $derived.by(() => {
 		if (commentsOpen && checked?.model) return 'detail';
-		if (planActive) return 'none';
+		if (planActive || traceActive) return 'none';
 		if (activeSequence && seqDiagram && seqSelected) return 'detail';
 		if (activeSequence) return 'none';
 		if (flowState) return 'none';
@@ -549,6 +553,8 @@
 		const seq = m?.sequences?.find((s) => s.id === id);
 		if (!m || !seq) return;
 		if (tourState) exitTour();
+		planActive = false;
+		traceActive = false;
 		sequenceId = undefined;
 		lastFlowSig = '';
 		const target = sequenceTargetView(m, seq);
@@ -610,12 +616,14 @@
 		touched();
 		if (flowState) stopFlow();
 		planActive = false;
+		traceActive = false;
 		sequenceId = id;
 	}
 
 	function openViewTab(id: string) {
 		touched();
 		planActive = false;
+		traceActive = false;
 		sequenceId = undefined;
 		viewId = id;
 	}
@@ -624,14 +632,24 @@
 		touched();
 		if (flowState) stopFlow();
 		sequenceId = undefined;
+		traceActive = false;
 		planActive = true;
 		planSelectedId = selectId;
+	}
+
+	function openTraceTab() {
+		touched();
+		if (flowState) stopFlow();
+		sequenceId = undefined;
+		planActive = false;
+		traceActive = true;
 	}
 
 	function spotlightPlanStep(step: PlanStep) {
 		const m = checked?.model;
 		if (!m) return;
 		planActive = false;
+		traceActive = false;
 		sequenceId = undefined;
 		const ids = stepDiagramSpotlight(m, step);
 		const engView = m.views.find((v) => v.kind === 'engineering')?.id ?? m.views[0]?.id;
@@ -655,6 +673,7 @@
 		const m = checked?.model;
 		if (!m) return;
 		planActive = false;
+		traceActive = false;
 		sequenceId = undefined;
 		const engView = m.views.find((v) => v.kind === 'engineering')?.id ?? m.views[0]?.id;
 		const nextFilter: FilterState = { ...initialState(), selected: id };
@@ -783,6 +802,7 @@
 		if (!res?.model || !res.profile || !cs) return;
 		if (flowState) stopFlow();
 		planActive = false;
+		traceActive = false;
 		commentsOpen = false;
 		sequenceId = undefined;
 		planHoverIds = undefined;
@@ -928,6 +948,7 @@
 		viewId = undefined;
 		sequenceId = undefined;
 		planActive = false;
+		traceActive = false;
 		flowState = undefined;
 	}
 
@@ -1085,15 +1106,15 @@
 {/snippet}
 
 {#snippet viewTabs()}
-	{#if views.length + sequences.length + (hasPlan ? 1 : 0) > 1}
+	{#if views.length + sequences.length + (hasPlan ? 1 : 0) + (hasRequirements ? 1 : 0) > 1}
 		<div class="tab-groups">
 			{#if views.length}
 				<div class="tabs" role="tablist" aria-label="Views">
 					{#each views as v (v.id)}
 						<button
 							role="tab"
-							aria-selected={!planActive && !activeSequence && diagram?.scene.view.id === v.id}
-							class:active={!planActive && !activeSequence && diagram?.scene.view.id === v.id}
+							aria-selected={!planActive && !traceActive && !activeSequence && diagram?.scene.view.id === v.id}
+							class:active={!planActive && !traceActive && !activeSequence && diagram?.scene.view.id === v.id}
 							title={v.title ?? v.id}
 							onclick={() => openViewTab(v.id)}
 						>{v.id}</button>
@@ -1106,12 +1127,24 @@
 					{#each sequences as seq (seq.id)}
 						<button
 							role="tab"
-							aria-selected={!planActive && activeSequence?.id === seq.id}
-							class:active={!planActive && activeSequence?.id === seq.id}
+							aria-selected={!planActive && !traceActive && activeSequence?.id === seq.id}
+							class:active={!planActive && !traceActive && activeSequence?.id === seq.id}
 							title={seq.title}
 							onclick={() => openSequenceTab(seq.id)}
 						><span class="seq-glyph" aria-hidden="true">⇅</span> {seq.id}</button>
 					{/each}
+				</div>
+			{/if}
+			{#if hasRequirements}
+				<span class="tab-div" aria-hidden="true"></span>
+				<div class="tabs trace-tabs" role="tablist" aria-label="Requirement traceability">
+					<button
+						role="tab"
+						aria-selected={traceActive}
+						class:active={traceActive}
+						title="Requirement traceability tree: hierarchy, design coverage, and test scripts"
+						onclick={() => openTraceTab()}
+					>Trace</button>
 				</div>
 			{/if}
 			{#if hasPlan}
@@ -1164,7 +1197,7 @@
 			onclick={() => startFlow(activeSequence.id)}
 			title="Animate this sequence on the C4 diagram"
 		>▶ Animate on C4</button>
-	{:else if sequences.length && !planActive}
+	{:else if sequences.length && !planActive && !traceActive}
 		<button
 			class="flow-btn"
 			class:on={!!flowState}
@@ -1429,7 +1462,20 @@
 					</ul>
 				</div>
 			{/if}
-			{#if planActive && checked?.model && checked.profile}
+			{#if traceActive && checked?.model && checked.profile}
+				<TraceTreeView
+					model={checked.model}
+					profile={checked.profile}
+					comments={allComments}
+					onselectitem={selectFromPlan}
+					onopenplan={hasPlan ? (sid) => openPlanTab(sid) : undefined}
+					onaddcomment={handleAddComment}
+					onreplycomment={handleReplyComment}
+					onresolvecomment={handleResolveComment}
+					onreopencomment={handleReopenComment}
+					ondeletecomment={handleDeleteComment}
+				/>
+			{:else if planActive && checked?.model && checked.profile}
 				<PlanView
 					model={checked.model}
 					profile={checked.profile}

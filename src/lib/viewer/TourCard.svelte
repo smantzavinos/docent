@@ -12,6 +12,7 @@
 		testSpotlightIds
 	} from '../model/plan.js';
 	import { openComments } from '../model/comments.js';
+	import { normalizeTestStep } from '../model/trace.js';
 	import type { DiagramNote } from '../render/diagram.js';
 	import CommentThread from './CommentThread.svelte';
 	import PlanMiniDag from './PlanMiniDag.svelte';
@@ -329,6 +330,7 @@
 				<h3>Tests <span class="hint-sub">(hover to highlight)</span></h3>
 				<ul class="plan-sublist">
 					{#each stepTests as t (t.id)}
+						{@const normalizedSteps = (t.steps ?? []).map(normalizeTestStep)}
 						<li
 							class="hoverable"
 							title="Hover to highlight verified elements & contracts on the diagram"
@@ -336,8 +338,30 @@
 							onpointerleave={() => hoverTest(undefined)}
 						>
 							<span class="pill-layer {t.layer}">{t.layer}</span>
-							<strong>{t.id}</strong> {t.title}
+							<strong>{t.id}</strong>{#if t.testCaseId} <small class="tc-pill">{t.testCaseId}</small>{/if} {t.title}
 							{#if t.spec}<small><code>{t.spec}</code></small>{/if}
+							{#if normalizedSteps.length || t.preconditions?.length || t.evidence?.length}
+								<details class="tour-script">
+									<summary>
+										Script{#if normalizedSteps.length} ({normalizedSteps.length} step{normalizedSteps.length === 1 ? '' : 's'}){/if}{#if t.evidence?.length} · {t.evidence.length} evidence{/if}
+									</summary>
+									{#if t.preconditions?.length}
+										<div class="ts-pre"><strong>Pre:</strong> {t.preconditions.join('; ')}</div>
+									{/if}
+									{#if normalizedSteps.length}
+										<ol class="ts-ol">
+											{#each normalizedSteps as st, i (i)}
+												<li>
+													{st.action}{#if st.expect} <span class="ts-exp">→ {st.expect}</span>{/if}
+												</li>
+											{/each}
+										</ol>
+									{/if}
+									{#if t.evidence?.length}
+										<div class="ts-ev">📎 {t.evidence.join(' · ')}</div>
+									{/if}
+								</details>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -1293,5 +1317,45 @@
 	}
 	.review-open-btn:hover {
 		background: #fef3c7;
+	}
+	.tc-pill {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 10.5px;
+		background: #eef2ff;
+		color: #3730a3;
+		padding: 1px 5px;
+		border-radius: 4px;
+	}
+	.tour-script {
+		margin-top: 5px;
+		padding: 6px 8px;
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 5px;
+		font-size: 11.5px;
+	}
+	.tour-script summary {
+		cursor: pointer;
+		font-weight: 600;
+		color: #334155;
+	}
+	.ts-pre {
+		margin-top: 4px;
+		color: #475569;
+	}
+	.ts-ol {
+		margin: 4px 0 0;
+		padding-left: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.ts-exp {
+		color: #065f46;
+	}
+	.ts-ev {
+		margin-top: 5px;
+		color: #155e75;
+		font-size: 11px;
 	}
 </style>

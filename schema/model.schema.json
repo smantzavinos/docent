@@ -1113,6 +1113,12 @@
 					"parent": {
 						"type": "string"
 					},
+					"parents": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
 					"target": {
 						"type": "string"
 					},
@@ -1321,6 +1327,15 @@
 							"change": {
 								"type": "string"
 							},
+							"testCaseId": {
+								"type": "string"
+							},
+							"testNames": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
 							"verifies": {
 								"type": "array",
 								"items": {
@@ -1328,7 +1343,44 @@
 									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
 								}
 							},
+							"preconditions": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"steps": {
+								"type": "array",
+								"items": {
+									"anyOf": [
+										{
+											"type": "string"
+										},
+										{
+											"type": "object",
+											"required": [
+												"action"
+											],
+											"additionalProperties": false,
+											"properties": {
+												"action": {
+													"type": "string"
+												},
+												"expect": {
+													"type": "string"
+												}
+											}
+										}
+									]
+								}
+							},
 							"asserts": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"evidence": {
 								"type": "array",
 								"items": {
 									"type": "string"

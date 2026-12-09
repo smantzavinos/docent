@@ -294,7 +294,18 @@ docent code profile.docent.json      # do the patterns' reference implementation
 - **A pattern can name its reference implementation** in `code`, as code references.
 - **`rules.missingPattern`** sets how a new or modified code or data element with neither a pattern nor `bespoke` is reported: `warning` (default), `error` or `off`.
 - **`rules.requirementCoverage`** sets how `missing-requirements` and `requirement-coverage` are reported: `warning` (default), `error` or `off`.
+- **`rules.requirementHierarchy`** checks requirement `parent`/`parents` links against each profile category's `allowedParents` (parent cycles are always errors).
+- **`rules.illegalTestTrace`** (default `error`) blocks `plan.tests[].verifies` from tracing directly to a requirement category whose profile entry sets `"verifiable": false` (so intermediate levels decompose into child verifiable requirements).
 - **`rules.unlinkedSequenceMessage`** sets how a cross-element, non-return sequence message without a `relationship` link is reported: `warning` (default), `error` or `off`.
+
+## Traceability trees & verification test scripts
+
+Requirements can declare single (`parent`) or multi-parent (`parents`) upward trace links. When a profile defines `requirements.categories` with `allowedParents` and `verifiable`, `docent` validates the hierarchy, covers decomposed ancestor requirements transitively once all active leaf requirements are verified, and renders a dedicated **Trace** tab in the viewer alongside **Plan**.
+
+Planned tests in `plan.tests[]` support rich verification metadata reviewed before implementation:
+- `testCaseId` (optional external test case ID), `change`, `spec`, and `testNames[]` (expected unit test or workflow IDs).
+- `preconditions[]`, numbered `steps[]` (`string` or `{ "action": "...", "expect": "..." }`), `asserts[]`, and `evidence[]` (expected PR proof artifacts such as pass logs or E2E recordings).
+- Export the structured verification manifest with `docent tests <model> [--layer unit|contract|integration|e2e|manual] [--change state] [--json|--markdown]`.
 
 ## Example
 

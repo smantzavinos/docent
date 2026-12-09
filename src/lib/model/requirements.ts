@@ -104,16 +104,61 @@ export function durableBadgeLabel(r: Pick<Requirement, 'persistence' | 'change'>
 	return 'durable · existing';
 }
 
+/** Deduplicated upward parent IDs declared on a requirement (`parent` and/or `parents`). */
+export function requirementParents(r: Pick<Requirement, 'parent' | 'parents'>): string[] {
+	const out: string[] = [];
+	const seen = new Set<string>();
+	const add = (id: string | undefined) => {
+		const trimmed = id?.trim();
+		if (!trimmed || seen.has(trimmed)) return;
+		seen.add(trimmed);
+		out.push(trimmed);
+	};
+	add(r.parent);
+	for (const p of r.parents ?? []) add(p);
+	return out;
+}
+
+/**
+ * Resolve all upward trace chains for a requirement ID, starting with `id` and walking parents up to
+ * top-level roots (or external parent IDs not in the model). Cycle-safe.
+ */
+export function requirementAncestry(model: Pick<Model, 'requirements'>, id: string): string[][] {
+	const byId = new Map((model.requirements ?? []).map((r) => [r.id, r]));
+	if (!byId.has(id)) return [];
+
+	const walk = (cur: string, visited: Set<string>): string[][] => {
+		const req = byId.get(cur);
+		if (!req) return [[cur]];
+		const parents = requirementParents(req).filter((p) => !visited.has(p));
+		if (!parents.length) return [[cur]];
+		const chains: string[][] = [];
+		for (const p of parents) {
+			if (!byId.has(p)) {
+				chains.push([cur, p]);
+				continue;
+			}
+			const next = new Set(visited);
+			next.add(p);
+			for (const tail of walk(p, next)) chains.push([cur, ...tail]);
+		}
+		return chains;
+	};
+
+	return walk(id, new Set([id]));
+}
+
 /** One requirement as a markdown line: `**R1** title · *Constraint* · *derived: confirm* · source`. */
 export function requirementLine(r: Requirement, options: { showKind?: boolean; profile?: Pick<Profile, 'changeStates'> } = {}): string {
 	const kind = requirementKind(r);
 	const showKind = options.showKind ?? true;
 	const badge = durableBadgeLabel(r, options.profile);
+	const parents = requirementParents(r);
 	const tags = [
 		showKind && kind !== 'requirement' ? `*${REQUIREMENT_KINDS[kind].label}*` : '',
 		badge ? `*${badge}*` : '',
 		r.category ? `category: ${r.category}` : '',
-		r.parent ? `parent: ${r.parent}` : '',
+		parents.length ? `${parents.length === 1 ? 'parent' : 'parents'}: ${parents.join(', ')}` : '',
 		r.target ? `target: \`${r.target}\`` : '',
 		isDerived(r) ? '*derived: confirm*' : '',
 		r.source ? `source: ${r.source}` : ''
@@ -185,10 +230,44 @@ export function stepRequirements(model: Pick<Model, 'requirements'>, step: Pick<
 	return (step.requirements ?? []).map((id) => byId.get(id) ?? { id, title: '' });
 }
 
-/** Requirements and constraints that no step of any tour names. */
+/**
+ * Requirements and constraints that no step of any tour names.
+ * An ancestor requirement that decomposes into in-model child requirements is satisfied
+ * transitively once every active child requirement is addressed.
+ */
 export function unaddressedRequirements(model: Pick<Model, 'requirements' | 'tours'>, profile?: Pick<Profile, 'changeStates'>): Requirement[] {
+	const reqs = model.requirements ?? [];
+	const byId = new Map(reqs.map((r) => [r.id, r]));
+	const children = new Map<string, string[]>();
+	for (const r of reqs) {
+		for (const p of requirementParents(r)) {
+			if (!byId.has(p)) continue;
+			const list = children.get(p);
+			if (list) list.push(r.id);
+			else children.set(p, [r.id]);
+		}
+	}
 	const named = new Set((model.tours ?? []).flatMap((t) => t.steps.flatMap((s) => s.requirements ?? [])));
-	return (model.requirements ?? []).filter((r) => mustBeAddressed(r, profile) && !named.has(r.id));
+	const memo = new Map<string, boolean>();
+	const visiting = new Set<string>();
+	const isAddressed = (id: string): boolean => {
+		if (memo.has(id)) return memo.get(id)!;
+		if (named.has(id)) {
+			memo.set(id, true);
+			return true;
+		}
+		if (visiting.has(id)) return false;
+		visiting.add(id);
+		const activeKids = (children.get(id) ?? []).filter((cid) => {
+			const c = byId.get(cid);
+			return c && mustBeAddressed(c, profile);
+		});
+		const ok = activeKids.length > 0 && activeKids.every((cid) => isAddressed(cid));
+		visiting.delete(id);
+		memo.set(id, ok);
+		return ok;
+	};
+	return reqs.filter((r) => mustBeAddressed(r, profile) && !isAddressed(r.id));
 }
 
 /** Elements and relationships that say they satisfy a requirement, by requirement id. */
@@ -202,6 +281,8 @@ export interface RequirementTraceEntry {
 	requirement: Requirement;
 	persistence: RequirementPersistence;
 	changeStyle?: RequirementChangeStyle;
+	parents: string[];
+	ancestry: string[][];
 	satisfiedBy: string[];
 	planSteps: string[];
 	tests: string[];
@@ -235,6 +316,8 @@ export function buildRequirementsManifest(model: Model, profile?: Profile): Requ
 		requirement: r,
 		persistence: requirementPersistence(r),
 		changeStyle: requirementChangeStyle(r, profile),
+		parents: requirementParents(r),
+		ancestry: requirementAncestry(model, r.id),
 		satisfiedBy: sat.get(r.id) ?? [],
 		planSteps: stepsByReq.get(r.id) ?? [],
 		tests: testsByReq.get(r.id) ?? []
@@ -275,6 +358,8 @@ export function formatRequirementsManifestMarkdown(
 
 	const traceSuffix = (e: RequirementTraceEntry) => {
 		const bits: string[] = [];
+		const deepChains = e.ancestry.filter((c) => c.length > 1);
+		if (deepChains.length) bits.push(`trace: ${deepChains.map((c) => c.join(' → ')).join('; ')}`);
 		if (e.satisfiedBy.length) bits.push(`design: ${e.satisfiedBy.map((x) => `\`${x}\``).join(', ')}`);
 		if (e.planSteps.length) bits.push(`steps: ${e.planSteps.map((x) => `\`${x}\``).join(', ')}`);
 		if (e.tests.length) bits.push(`tests: ${e.tests.map((x) => `\`${x}\``).join(', ')}`);

@@ -417,6 +417,15 @@
 							},
 							"idPattern": {
 								"type": "string"
+							},
+							"allowedParents": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"verifiable": {
+								"type": "boolean"
 							}
 						}
 					}
@@ -516,6 +525,20 @@
 					]
 				},
 				"requirementIdPattern": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"requirementHierarchy": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"illegalTestTrace": {
 					"enum": [
 						"error",
 						"warning",

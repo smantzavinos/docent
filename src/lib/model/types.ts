@@ -89,6 +89,8 @@ export interface Requirement {
 	category?: string;
 	/** Optional upward trace reference (e.g. parent use case id `UC-04`). */
 	parent?: string;
+	/** Optional multiple upward trace references when a requirement traces to more than one parent (DAG). */
+	parents?: string[];
 	/** Optional location/identifier in the repo's canonical store (e.g. `docs/requirements/sequences/UC-04.md`). */
 	target?: string;
 	/** Optional canonical/external ID when `id` is a local shorthand. */
@@ -166,6 +168,13 @@ export interface PlanArtifact {
 
 export type PlanTestLayer = 'unit' | 'contract' | 'integration' | 'e2e' | 'manual';
 
+export interface PlanTestStep {
+	/** What the user or test harness does in this step. */
+	action: string;
+	/** Observable outcome or assertion verified after the action. */
+	expect?: string;
+}
+
 export interface PlanTest {
 	id: string;
 	title: string;
@@ -174,10 +183,20 @@ export interface PlanTest {
 	spec?: string;
 	/** Change state (`new`, `modified`, `reused`, `removed`). */
 	change?: string;
+	/** Optional external/canonical test case identifier (e.g. `TC-001`). */
+	testCaseId?: string;
+	/** Expected unit test names or workflow IDs inside `spec` for automated conformance checking. */
+	testNames?: string[];
 	/** Ids of requirements, scenarios, contracts, or elements this test proves. */
 	verifies?: string[];
+	/** Starting state, fixtures, datasets, or environment mode required before step 1. */
+	preconditions?: string[];
+	/** Human-readable numbered test script (especially for E2E / integration workflows). */
+	steps?: Array<string | PlanTestStep>;
 	/** Observable behaviors / invariants asserted and regressions caught. */
 	asserts?: string[];
+	/** Expected proof artifacts produced at PR time (e.g. `E2E .webm video`, `Vitest pass log`). */
+	evidence?: string[];
 	details?: string | string[];
 }
 
@@ -596,6 +615,16 @@ export interface ProfileRequirementCategory {
 	label: string;
 	/** Optional regex validated against durable requirement IDs of this category. */
 	idPattern?: string;
+	/**
+	 * Allowed parent category IDs for requirements of this category. An empty array marks a
+	 * top-level root category. Key order in `profile.requirements.categories` defines tree depth.
+	 */
+	allowedParents?: string[];
+	/**
+	 * Whether `plan.tests[].verifies` may trace directly to requirements in this category (default
+	 * `true`). Set `false` for intermediate levels that decompose into child verifiable categories.
+	 */
+	verifiable?: boolean;
 }
 
 export interface ProfileRequirementsStore {
@@ -736,6 +765,10 @@ export interface LintRules {
 	durableRequirementTarget?: Severity;
 	/** Durable requirement ID not matching the profile category's `idPattern`. Default warning. */
 	requirementIdPattern?: Severity;
+	/** Requirement parent/category hierarchy violation when profile categories declare `allowedParents`. Default warning. */
+	requirementHierarchy?: Severity;
+	/** Test in `plan.tests[].verifies` tracing directly to a requirement category with `verifiable: false`. Default error. */
+	illegalTestTrace?: Severity;
 	/** Changed elements, relationships, contracts, artifacts, or durable requirement mutations not assigned to any `plan.steps[]`. Default warning when steps exist. */
 	planCoverage?: Severity;
 	/** Addressed requirements, constraints, or scenarios not verified by any `plan.tests[]`. Default warning when `plan` exists. */

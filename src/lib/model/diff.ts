@@ -189,6 +189,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		change: S,
 		category: S,
 		parent: S,
+		parents: S,
 		target: S,
 		externalId: S,
 		source: T,
@@ -210,7 +211,20 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		doneWhen: PL
 	},
 	planArtifact: { path: PL, kind: PL, change: PL, summary: T, details: T },
-	planTest: { title: T, layer: PL, spec: PL, change: PL, verifies: PL, asserts: PL, details: T },
+	planTest: {
+		title: T,
+		layer: PL,
+		spec: PL,
+		change: PL,
+		testCaseId: PL,
+		testNames: PL,
+		verifies: PL,
+		preconditions: PL,
+		steps: PL,
+		asserts: PL,
+		evidence: PL,
+		details: T
+	},
 	planGate: { label: T, command: PL, scope: PL, when: T },
 	comment: {
 		target: CM,
@@ -243,6 +257,7 @@ const UNORDERED = new Set([
 	'relationship.views',
 	'note.views',
 	'absence.views',
+	'requirement.parents',
 	'planStep.dependsOn',
 	'planStep.elements',
 	'planStep.relationships',
@@ -250,7 +265,9 @@ const UNORDERED = new Set([
 	'planStep.artifacts',
 	'planStep.requirements',
 	'planStep.tests',
-	'planTest.verifies'
+	'planTest.testNames',
+	'planTest.verifies',
+	'planTest.evidence'
 ]);
 
 /** Values a missing property stands for. */

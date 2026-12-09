@@ -147,11 +147,20 @@
 			"applyHint": "Update the target canonical requirement file(s) after the design is approved."
 		},
 		"categories": {
+			"useCase": {
+				"label": "Use Case",
+				"allowedParents": [],
+				"verifiable": true
+			},
 			"functional": {
-				"label": "Functional"
+				"label": "Functional",
+				"allowedParents": ["useCase"],
+				"verifiable": true
 			},
 			"invariant": {
-				"label": "Invariant"
+				"label": "Invariant",
+				"allowedParents": ["useCase"],
+				"verifiable": true
 			}
 		}
 	}

@@ -258,8 +258,22 @@ describe('docent comments & requirements CLI', () => {
 					plan: {
 						summary: 'Build service then test.',
 						artifacts: [{ id: 'art-cfg', path: 'config/flags.json', kind: 'config', change: 'modified', summary: 'Enable flag' }],
-						tests: [{ id: 'T1', title: 'Guards write', layer: 'unit', spec: 'src/svc.test.ts', verifies: ['FR-1', 'FR-2'] }],
-						steps: [{ id: 'S1', title: 'Implement service', elements: ['svc'], artifacts: ['art-cfg'], requirements: ['FR-1'], tests: ['T1'] }],
+						tests: [
+							{ id: 'T1', title: 'Guards write', layer: 'unit', change: 'new', spec: 'src/svc.test.ts', testNames: ['guards_write'], verifies: ['FR-1', 'FR-2'] },
+							{
+								id: 'T2',
+								title: 'End-to-end guarded write flow',
+								layer: 'e2e',
+								change: 'new',
+								testCaseId: 'TC-100',
+								spec: 'e2e/guarded-write.spec.ts',
+								verifies: ['FR-1'],
+								preconditions: ['Feature flag enabled'],
+								steps: [{ action: 'Submit write request', expect: 'Returns 200 and records audit entry' }],
+								evidence: ['Playwright pass log', 'E2E .webm video']
+							}
+						],
+						steps: [{ id: 'S1', title: 'Implement service', elements: ['svc'], artifacts: ['art-cfg'], requirements: ['FR-1'], tests: ['T1', 'T2'] }],
 						gates: [{ id: 'G1', label: 'Unit tests', command: 'pnpm test', scope: 'step' }]
 					}
 				},
@@ -307,7 +321,18 @@ describe('docent comments & requirements CLI', () => {
 		expect(reqJson.planScoped).toHaveLength(1);
 		expect(reqJson.approvedTargets.map((t: { path: string }) => t.path)).toEqual(['config/flags.json', 'docs/requirements/uc-01.md']);
 
-		// Render appendix includes durable requirement target and implementation plan
+		// Tests manifest CLI (markdown, json, and --layer filter)
+		const testsMd = docent(['tests', modelPath]);
+		expect(testsMd).toContain('## End-to-End (E2E)');
+		expect(testsMd).toContain('TC-100');
+		expect(testsMd).toContain('Submit write request');
+		expect(testsMd).toContain('E2E .webm video');
+		const testsJson = JSON.parse(docent(['tests', modelPath, '--layer', 'e2e', '--json']));
+		expect(testsJson.summary.total).toBe(1);
+		expect(testsJson.tests[0].test.id).toBe('T2');
+		expect(testsJson.tests[0].steps).toEqual([{ action: 'Submit write request', expect: 'Returns 200 and records audit entry' }]);
+
+		// Render appendix includes durable requirement target and implementation plan + E2E test script
 		const outSvg = join(dir, 'eng.svg');
 		docent(['render', modelPath, '--out', outSvg, '--appendix']);
 		const appendix = readFileSync(join(dir, 'eng.appendix.md'), 'utf8');
@@ -315,6 +340,9 @@ describe('docent comments & requirements CLI', () => {
 		expect(appendix).toContain('Wave 1');
 		expect(appendix).toContain('config/flags.json');
 		expect(appendix).toContain('docs/requirements/uc-01.md');
+		expect(appendix).toContain('TC-100');
+		expect(appendix).toContain('Submit write request');
+		expect(appendix).toContain('E2E .webm video');
 
 		// Static tour export produces separate review/ and plan/ tours, and --tour plan works alone
 		const toursDir = join(dir, 'tours');

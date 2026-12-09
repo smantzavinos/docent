@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Comment, CommentTarget, Model, PlanStep, PlanTestLayer, Profile } from '../model/types.js';
 	import { computePlanWaves, planCoverage, testCoverage } from '../model/plan.js';
+	import { normalizeTestStep, requirementAncestry } from '../model/trace.js';
 	import { openCommentCounts } from '../model/comments.js';
 	import CommentThread from './CommentThread.svelte';
 
@@ -56,8 +57,13 @@
 
 	const testLayers = $derived.by(() => {
 		const present = new Set((plan?.tests ?? []).map((t) => t.layer));
-		return (['unit', 'integration', 'e2e', 'manual'] as PlanTestLayer[]).filter((l) => present.has(l));
+		return (['e2e', 'integration', 'contract', 'unit', 'manual'] as PlanTestLayer[]).filter((l) => present.has(l));
 	});
+
+	const ancestryTip = (id: string) => {
+		const chains = requirementAncestry(model, id).filter((c) => c.length > 1);
+		return chains.length ? `Trace: ${chains.map((c) => c.join(' → ')).join(' | ')}` : labelOf(id);
+	};
 
 	const labelOf = (id: string) =>
 		elementById.get(id)?.title ??
@@ -325,28 +331,73 @@
 						{#each filteredTests as t (t.id)}
 							{@const cKey = `test:${t.id}`}
 							{@const cCount = countOf(cKey)}
+							{@const normalizedSteps = (t.steps ?? []).map(normalizeTestStep)}
 							<article class="row-card" class:selected={selectedId === t.id}>
 								<div class="row-head">
 									<span class="step-id">{t.id}</span>
-									<span class="badge layer {t.layer}">{t.layer}</span>
+									{#if t.layer}<span class="badge layer {t.layer}">{t.layer}</span>{/if}
+									{#if t.testCaseId}<span class="badge tc">{t.testCaseId}</span>{/if}
+									{#if t.change}<span class="badge change {t.change}">{t.change}</span>{/if}
 									<strong>{t.title}</strong>
 									{#if t.spec}<code class="spec">{t.spec}</code>{/if}
 									<button class="comment-chip" class:has-open={cCount > 0} onclick={() => toggleComments(cKey)}>
 										💬{cCount > 0 ? ` ${cCount}` : ''}
 									</button>
 								</div>
+								{#if t.testNames?.length}
+									<div class="chips compact-chips">
+										<span class="meta-label">Tests:</span>
+										{#each t.testNames as tn (tn)}
+											<code class="test-name-chip">{tn}</code>
+										{/each}
+									</div>
+								{/if}
 								{#if t.verifies?.length}
 									<div class="chips compact-chips">
 										<span class="meta-label">Verifies:</span>
 										{#each t.verifies as vid (vid)}
-											<span class="chip req">{vid}</span>
+											<span class="chip req" title={ancestryTip(vid)}>{vid}</span>
 										{/each}
 									</div>
 								{/if}
+								{#if t.preconditions?.length}
+									<div class="test-block">
+										<span class="meta-label">Preconditions</span>
+										<ul class="preconds">
+											{#each t.preconditions as p, i (i)}<li>{p}</li>{/each}
+										</ul>
+									</div>
+								{/if}
+								{#if normalizedSteps.length}
+									<div class="test-block">
+										<span class="meta-label">Test script</span>
+										<ol class="test-script">
+											{#each normalizedSteps as st, i (i)}
+												<li>
+													<span class="ts-action">{st.action}</span>
+													{#if st.expect}
+														<span class="ts-expect">↳ <strong>Expect:</strong> {st.expect}</span>
+													{/if}
+												</li>
+											{/each}
+										</ol>
+									</div>
+								{/if}
 								{#if t.asserts?.length}
-									<ul class="asserts">
-										{#each t.asserts as a, i (i)}<li>{a}</li>{/each}
-									</ul>
+									<div class="test-block">
+										<span class="meta-label">Asserts</span>
+										<ul class="asserts">
+											{#each t.asserts as a, i (i)}<li>{a}</li>{/each}
+										</ul>
+									</div>
+								{/if}
+								{#if t.evidence?.length}
+									<div class="chips compact-chips">
+										<span class="meta-label">Evidence:</span>
+										{#each t.evidence as ev, i (i)}
+											<span class="chip evidence">📎 {ev}</span>
+										{/each}
+									</div>
 								{/if}
 								{#if openCommentTarget === cKey || cCount > 0}
 									<CommentThread
@@ -753,10 +804,67 @@
 		color: #0f766e;
 		border-color: #99f6e4;
 	}
+	.badge.layer.contract {
+		background: #fef3c7;
+		color: #92400e;
+		border-color: #fde68a;
+	}
 	.badge.layer.e2e {
 		background: #faf5ff;
 		color: #7e22ce;
 		border-color: #e9d5ff;
+	}
+	.badge.tc {
+		background: #eef2ff;
+		color: #3730a3;
+		border-color: #c7d2fe;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	}
+	.test-name-chip {
+		background: #f1f5f9;
+		border: 1px solid #e2e8f0;
+		border-radius: 4px;
+		padding: 1px 6px;
+		font-size: 11px;
+		color: #334155;
+	}
+	.test-block {
+		margin-top: 8px;
+	}
+	.preconds,
+	.test-script {
+		margin: 4px 0 0;
+		padding-left: 20px;
+		font-size: 12.5px;
+		color: #334155;
+	}
+	.test-script {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.test-script li {
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 5px;
+		padding: 6px 10px;
+		list-style-position: inside;
+	}
+	.ts-action {
+		font-weight: 500;
+		color: #0f172a;
+	}
+	.ts-expect {
+		display: block;
+		margin-top: 3px;
+		padding-left: 12px;
+		color: #065f46;
+		font-size: 12px;
+	}
+	.chip.evidence {
+		background: #ecfeff;
+		border-color: #a5f3fc;
+		color: #155e75;
 	}
 	.row-desc {
 		margin: 6px 0 0;

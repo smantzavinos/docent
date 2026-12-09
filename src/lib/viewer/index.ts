@@ -14,6 +14,7 @@ export { default as Panel } from './Panel.svelte';
 export { default as RequirementsPanel } from './RequirementsPanel.svelte';
 export { default as PlanView } from './PlanView.svelte';
 export { default as PlanMiniDag } from './PlanMiniDag.svelte';
+export { default as TraceTreeView } from './TraceTreeView.svelte';
 export { default as CommentThread } from './CommentThread.svelte';
 export { default as CommentsDrawer } from './CommentsDrawer.svelte';
 export * from './state.js';

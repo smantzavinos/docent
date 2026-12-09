@@ -36,6 +36,8 @@ export {
 	groupRequirementsForReview,
 	detailLines,
 	requirementLine,
+	requirementParents,
+	requirementAncestry,
 	requirementsIntro,
 	requirementsMarkdown,
 	requirementsStep,
@@ -80,6 +82,26 @@ export {
 	type PlanCoverageReport,
 	type TestCoverageReport
 } from './model/plan.js';
+export {
+	isCategoryVerifiable,
+	requirementCategoryRank,
+	requirementChildrenMap,
+	findRequirementCycles,
+	normalizeTestStep,
+	computeTransitivelyVerified,
+	buildRequirementTraceTree,
+	buildTestManifest,
+	formatTestManifestMarkdown,
+	TEST_LAYER_ORDER,
+	TEST_LAYER_LABELS,
+	type TraceCoverageStatus,
+	type TraceTreeNode,
+	type TraceLevelGroup,
+	type RequirementTraceTree,
+	type TestVerifiedTarget,
+	type TestManifestEntry,
+	type TestManifest
+} from './model/trace.js';
 export {
 	COMMENT_TARGET_KINDS,
 	commentTargetKey,
