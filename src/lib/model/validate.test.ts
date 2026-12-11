@@ -54,6 +54,18 @@ describe('schema', () => {
 		expect(res.ok).toBe(false);
 		expect(res.diagnostics.every((d) => d.code === 'model-schema')).toBe(true);
 	});
+	it('checks view tiers', () => {
+		const m = clone(base);
+		m.views[0].tiers = [['app'], ['tbl']];
+		expect(codes(m)).toEqual(codes(base));
+		m.views[0].tiers = [['app'], ['app', 'nope']];
+		expect(codes(m)).toEqual(expect.arrayContaining(['duplicate-tier', 'unknown-ref']));
+		m.views[0].tiers = [['tbl']];
+		m.views[0].exclude = ['tbl'];
+		expect(codes(m)).toContain('tier-not-shown');
+		m.views[0].tiers = [[]];
+		expect(codes(m)).toContain('model-schema');
+	});
 	it('rejects unknown properties on elements', () => {
 		const m = clone(base);
 		(m.elements[0] as unknown as Record<string, unknown>).colour = 'red';

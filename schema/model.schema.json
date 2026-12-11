@@ -260,6 +260,17 @@
 							"auto"
 						]
 					},
+					"tiers": {
+						"type": "array",
+						"items": {
+							"type": "array",
+							"minItems": 1,
+							"items": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+							}
+						}
+					},
 					"fields": {
 						"enum": [
 							"all",

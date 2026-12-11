@@ -97,6 +97,61 @@ describe('layout engine', () => {
 		expect(bc.points.length).toBeGreaterThanOrEqual(2);
 		expect(bc.label).toBeDefined();
 	});
+
+	// "in" sits above the frame; inside it, "long" and "short" start chains of different length.
+	const tiered = (tier: Record<string, number>, direction: 'down' | 'right' = 'down') =>
+		new ElkLayoutEngine().layout({
+			direction,
+			nodes: [
+				{ id: 'in', width: 80, height: 40 },
+				{ id: 'p', width: 0, height: 0, padding: { top: 30, left: 10, right: 10, bottom: 10 } },
+				...['long', 'short', 'mid', 'end'].map((id) => ({ id, parent: 'p', width: id === 'short' ? 70 : 100, height: id === 'short' ? 60 : 40 })),
+				{ id: 'out', width: 80, height: 40 }
+			].map((n) => ({ ...n, tier: tier[n.id] })),
+			edges: [
+				{ id: 'in-long', source: 'in', target: 'long' },
+				{ id: 'in-short', source: 'in', target: 'short' },
+				{ id: 'long-mid', source: 'long', target: 'mid' },
+				{ id: 'mid-end', source: 'mid', target: 'end' },
+				{ id: 'short-end', source: 'short', target: 'end' },
+				{ id: 'end-out', source: 'end', target: 'out' },
+				{ id: 'out-end', source: 'out', target: 'end' }
+			]
+		});
+	const rows = { long: 0, short: 0, mid: 1, end: 2 };
+
+	it('lines up a tier inside a frame, in either direction', async () => {
+		for (const [direction, axis] of [['down', 'y'], ['right', 'x']] as const) {
+			const res = await tiered(rows, direction);
+			const at = (id: string) => res.nodes.get(id)![axis];
+			expect(at('long')).toBeCloseTo(at('short'), 0);
+			expect(at('mid')).toBeGreaterThan(at('long'));
+			expect(at('end')).toBeGreaterThan(at('mid'));
+		}
+	});
+
+	it('does not report the edges that hold tiers in place', async () => {
+		const res = await tiered(rows);
+		expect([...res.edges.keys()].sort()).toEqual(['end-out', 'in-long', 'in-short', 'long-mid', 'mid-end', 'out-end', 'short-end']);
+		expect(res.warnings).toEqual([]);
+	});
+
+	it('keeps tier order against a connector that runs back, and still draws it from its source', async () => {
+		const res = await tiered({ in: 0, p: 1, out: 2 });
+		const end = res.nodes.get('end')!;
+		const out = res.nodes.get('out')!;
+		expect(out.y).toBeGreaterThan(end.y);
+		const back = res.edges.get('out-end')!.points;
+		expect(back[0].y).toBeCloseTo(out.y, 0);
+		expect(back.at(-1)!.y).toBeCloseTo(end.y + end.height, 0);
+		// straight up, not around the diagram
+		expect(Math.min(...back.map((p) => p.y))).toBeGreaterThanOrEqual(end.y + end.height - EPS);
+	});
+
+	it('ignores tiers when none are given', async () => {
+		const res = await tiered({});
+		expect(res.nodes.get('short')!.y).not.toBeCloseTo(res.nodes.get('long')!.y, 0);
+	});
 });
 
 describe('text metrics', () => {

@@ -136,7 +136,7 @@ A **tour** is an authored walkthrough of the change for review. Each step is a v
 - relationships gain `delta` (an illustrative scenario +/−, independent of change state), `contract` and `fromField`/`toField`;
 - contracts are named `clauses`; notes have `kind` (`focus|risk|note|question`); `absences[]` are stated gaps;
 - `code[]` on elements and parts (schema v1; it replaces `sources[]`);
-- views have `focus[]`, `include`/`exclude` (subtrees), `omitRelationships`, `direction` and `fields` (`all|changed|none`).
+- views have `focus[]`, `include`/`exclude` (subtrees), `omitRelationships`, `direction`, `tiers` (rows of siblings that line up) and `fields` (`all|changed|none`).
 
 ### Original sketch (historical)
 
