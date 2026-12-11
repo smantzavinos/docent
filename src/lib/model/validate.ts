@@ -386,6 +386,17 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 				err('unknown-ref', `view references unknown element "${ref}"`, `view:${v.id}`);
 		for (const ref of v.omitRelationships ?? [])
 			if (!relationships.has(ref)) err('unknown-ref', `view omits unknown relationship "${ref}"`, `view:${v.id}`);
+		if (v.tiers) {
+			const tiered = new Set<string>();
+			const members = viewMembers(model, profile, v);
+			for (const ref of v.tiers.flat()) {
+				const absence = (model.absences ?? []).find((a) => a.id === ref);
+				if (!elements.has(ref) && !absence) err('unknown-ref', `view tiers reference unknown element "${ref}"`, `view:${v.id}`);
+				else if (tiered.has(ref)) err('duplicate-tier', `"${ref}" is in more than one place in the view's tiers`, `view:${v.id}`);
+				else if (elements.has(ref) && !members.has(ref)) lint('warning', 'tier-not-shown', `view tiers list "${ref}", which this view does not show`, `view:${v.id}`);
+				tiered.add(ref);
+			}
+		}
 		// Card colour and line colour are separate channels (D19): pattern on cards + enforcement on
 		// lines is fine. Two categorical palettes (pattern hues on cards, kind hues on lines) are not.
 		if (notation.colour.nodes === 'pattern' && notation.colour.edges === 'kind')
