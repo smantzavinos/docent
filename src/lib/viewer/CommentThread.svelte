@@ -9,6 +9,7 @@
 		compact = false,
 		defaultOpenComposer = false,
 		onadd,
+		onedit,
 		onreply,
 		onresolve,
 		onreopen,
@@ -20,6 +21,7 @@
 		compact?: boolean;
 		defaultOpenComposer?: boolean;
 		onadd: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		onedit?: (id: string, body: string) => void;
 		onreply: (id: string, body: string, author?: string) => void;
 		onresolve: (id: string, resolution?: string) => void;
 		onreopen: (id: string) => void;
@@ -49,6 +51,8 @@
 	let composerOpen = $state(false);
 	let body = $state('');
 	let author = $state(readAuthor());
+	let editingId: string | undefined = $state();
+	let editText = $state('');
 	let replyingTo: string | undefined = $state();
 	let replyText = $state('');
 	let resolvingId: string | undefined = $state();
@@ -58,6 +62,26 @@
 	$effect(() => {
 		if (defaultOpenComposer) composerOpen = true;
 	});
+
+	function startEdit(c: Comment) {
+		editingId = c.id;
+		editText = c.body;
+		replyingTo = undefined;
+		resolvingId = undefined;
+	}
+
+	function cancelEdit() {
+		editingId = undefined;
+		editText = '';
+	}
+
+	function submitEdit(id: string) {
+		const trimmed = editText.trim();
+		if (!trimmed || !onedit) return;
+		onedit(id, trimmed);
+		editingId = undefined;
+		editText = '';
+	}
 
 	function submitNew() {
 		const trimmed = body.trim();
@@ -134,7 +158,31 @@
 				<span class="who">{c.author ?? 'reviewer'}</span>
 				{#if c.createdAt}<span class="time">{formatTime(c.createdAt)}</span>{/if}
 			</div>
-			<p class="body">{c.body}</p>
+			{#if editingId === c.id}
+				<div class="inline-form">
+					<textarea
+						rows={compact ? 2 : 3}
+						aria-label="Edit comment"
+						bind:value={editText}
+						onkeydown={(e) => {
+							if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+								e.preventDefault();
+								submitEdit(c.id);
+							} else if (e.key === 'Escape') {
+								e.preventDefault();
+								e.stopPropagation();
+								cancelEdit();
+							}
+						}}
+					></textarea>
+					<div class="actions">
+						<button class="primary" onclick={() => submitEdit(c.id)} disabled={!editText.trim()}>Save</button>
+						<button onclick={cancelEdit}>Cancel</button>
+					</div>
+				</div>
+			{:else}
+				<p class="body">{c.body}</p>
+			{/if}
 			{#if c.replies?.length}
 				<ul class="replies">
 					{#each c.replies as r, i (i)}
@@ -145,7 +193,9 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if replyingTo === c.id}
+			{#if editingId === c.id}
+				<!-- Edit controls rendered inline above -->
+			{:else if replyingTo === c.id}
 				<div class="inline-form">
 					<textarea
 						rows="2"
@@ -183,8 +233,11 @@
 				</div>
 			{:else}
 				<div class="actions">
-					<button onclick={() => { replyingTo = c.id; resolvingId = undefined; replyText = ''; }}>Reply</button>
-					<button onclick={() => { resolvingId = c.id; replyingTo = undefined; resolutionText = ''; }}>Resolve</button>
+					{#if onedit}
+						<button onclick={() => startEdit(c)}>Edit</button>
+					{/if}
+					<button onclick={() => { replyingTo = c.id; resolvingId = undefined; editingId = undefined; replyText = ''; }}>Reply</button>
+					<button onclick={() => { resolvingId = c.id; replyingTo = undefined; editingId = undefined; resolutionText = ''; }}>Resolve</button>
 					<button class="danger" onclick={() => ondelete(c.id)} title="Delete comment">Delete</button>
 				</div>
 			{/if}
@@ -203,7 +256,31 @@
 						<span class="who">{c.author ?? 'reviewer'}</span>
 						<span class="pill resolved">resolved</span>
 					</div>
-					<p class="body">{c.body}</p>
+					{#if editingId === c.id}
+						<div class="inline-form">
+							<textarea
+								rows={compact ? 2 : 3}
+								aria-label="Edit comment"
+								bind:value={editText}
+								onkeydown={(e) => {
+									if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+										e.preventDefault();
+										submitEdit(c.id);
+									} else if (e.key === 'Escape') {
+										e.preventDefault();
+										e.stopPropagation();
+										cancelEdit();
+									}
+								}}
+							></textarea>
+							<div class="actions">
+								<button class="primary" onclick={() => submitEdit(c.id)} disabled={!editText.trim()}>Save</button>
+								<button onclick={cancelEdit}>Cancel</button>
+							</div>
+						</div>
+					{:else}
+						<p class="body">{c.body}</p>
+					{/if}
 					{#if c.replies?.length}
 						<ul class="replies">
 							{#each c.replies as r, i (i)}
@@ -214,10 +291,15 @@
 					{#if c.resolution}
 						<p class="resolution"><strong>Resolution:</strong> {c.resolution}</p>
 					{/if}
-					<div class="actions">
-						<button onclick={() => onreopen(c.id)}>Reopen</button>
-						<button class="danger" onclick={() => ondelete(c.id)}>Delete</button>
-					</div>
+					{#if editingId !== c.id}
+						<div class="actions">
+							{#if onedit}
+								<button onclick={() => startEdit(c)}>Edit</button>
+							{/if}
+							<button onclick={() => onreopen(c.id)}>Reopen</button>
+							<button class="danger" onclick={() => ondelete(c.id)}>Delete</button>
+						</div>
+					{/if}
 				</article>
 			{/each}
 		{/if}

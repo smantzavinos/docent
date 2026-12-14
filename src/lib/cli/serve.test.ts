@@ -39,45 +39,96 @@ describe('docent view server', () => {
 		expect((await (await fetch(`${origin}/__docent/profile.json`)).json()).extends).toBe('default');
 		expect((await fetch(`${origin}/nope.js`)).status).toBe(404);
 
-		// Rejects non-PATCH and invalid payloads
+		// Rejects non-PATCH, full-array payloads, and invalid operations
 		expect((await fetch(`${origin}/__docent/comments`, { method: 'GET' })).status).toBe(405);
 		expect(
 			(
 				await fetch(`${origin}/__docent/comments`, {
 					method: 'PATCH',
 					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ comments: [{ id: 'bad' }] })
+					body: JSON.stringify({ comments: [{ id: 'c1', target: { kind: 'model' }, status: 'open', body: 'no full replace' }] })
+				})
+			).status
+		).toBe(400);
+		expect(
+			(
+				await fetch(`${origin}/__docent/comments`, {
+					method: 'PATCH',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ op: { type: 'edit', id: 'c1', body: '   ' } })
 				})
 			).status
 		).toBe(400);
 
-		// Valid PATCH writes back only comments, preserves 2-space indent & other keys
-		const comment = { id: 'c1', target: { kind: 'model' }, status: 'open', author: 'human', body: 'Looks good?' };
-		const patchRes = await fetch(`${origin}/__docent/comments`, {
+		// Valid op PATCH writes back only comments, preserves 2-space indent & other keys
+		const addRes = await fetch(`${origin}/__docent/comments`, {
 			method: 'PATCH',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ comments: [comment] })
+			body: JSON.stringify({
+				op: { type: 'add', target: { kind: 'model' }, author: 'human', body: 'Looks good?', now: '2026-12-14T00:00:00Z' }
+			})
 		});
-		expect(patchRes.status).toBe(200);
-		expect((await patchRes.json()).count).toBe(1);
+		expect(addRes.status).toBe(200);
+		expect((await addRes.json()).count).toBe(1);
 		const onDisk = readFileSync(modelPath, 'utf8');
 		expect(onDisk).toContain('\n  "title": "Keep me"');
-		expect(JSON.parse(onDisk).comments).toEqual([comment]);
+		expect(JSON.parse(onDisk).comments).toEqual([
+			{ id: 'c1', target: { kind: 'model' }, status: 'open', author: 'human', body: 'Looks good?', createdAt: '2026-12-14T00:00:00Z' }
+		]);
 
-		// Clearing comments removes the key cleanly
-		const clearRes = await fetch(`${origin}/__docent/comments`, {
+		// Deleting the last comment removes the key cleanly
+		const delRes = await fetch(`${origin}/__docent/comments`, {
 			method: 'PATCH',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ comments: [] })
+			body: JSON.stringify({ op: { type: 'delete', id: 'c1' } })
 		});
-		expect(clearRes.status).toBe(200);
+		expect(delRes.status).toBe(200);
 		expect(JSON.parse(readFileSync(modelPath, 'utf8')).comments).toBeUndefined();
 
-		// Wait past self-write suppression window, then verify external disk edits stream SSE
+		// Wait past self-write suppression window, then verify concurrent op PATCHes & SSE
 		await new Promise((r) => setTimeout(r, 550));
 		const res = await fetch(`${origin}/__docent/events`);
 		const reader = res.body!.getReader();
 		await reader.read(); // retry: preamble
+
+		// Operation-based PATCH merges against latest disk state without clobbering, serializes
+		// concurrent writes, and broadcasts `event: comments` to connected tabs.
+		const [r1, r2] = await Promise.all([
+			fetch(`${origin}/__docent/comments`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					clientId: 'tab-a',
+					op: { type: 'add', localId: 'c1', target: { kind: 'model' }, body: 'From tab A', author: 'alice' }
+				})
+			}),
+			fetch(`${origin}/__docent/comments`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					clientId: 'tab-b',
+					ops: [
+						{ type: 'add', localId: 'c1', target: { kind: 'model' }, body: 'From stale tab B', author: 'bob' },
+						{ type: 'edit', id: 'c1', body: 'Edited by stale tab B' }
+					]
+				})
+			})
+		]);
+		expect(r1.status).toBe(200);
+		expect(r2.status).toBe(200);
+		const finalComments = JSON.parse(readFileSync(modelPath, 'utf8')).comments as { id: string; body: string }[];
+		expect(finalComments).toHaveLength(2);
+		expect(finalComments.map((c) => c.body).sort()).toEqual(['Edited by stale tab B', 'From tab A']);
+
+		let commentsEvt = '';
+		while (!commentsEvt.includes('event: comments')) {
+			commentsEvt += new TextDecoder().decode((await reader.read()).value);
+		}
+		expect(commentsEvt).toContain('event: comments');
+		expect(commentsEvt).toContain('From tab A');
+
+		// Wait past self-write suppression window, then verify external disk edits stream SSE `event: change`
+		await new Promise((r) => setTimeout(r, 550));
 		setTimeout(() => writeFileSync(modelPath, JSON.stringify({ profile: './profile.json', tours: [] })), 50);
 		let got = '';
 		while (!got.includes('event: change')) got += new TextDecoder().decode((await reader.read()).value);

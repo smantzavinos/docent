@@ -114,11 +114,18 @@ export {
 	openCommentCounts,
 	nextCommentId,
 	addComment,
+	editComment,
 	replyToComment,
 	resolveComment,
 	reopenComment,
 	deleteComment,
+	isCommentOp,
+	applyCommentOp,
+	applyCommentOps,
+	enqueueCommentOp,
+	remapCommentOpIds,
 	formatCommentsMarkdown,
+	type CommentOp,
 	type ResolvedCommentTarget
 } from './model/comments.js';
 export {

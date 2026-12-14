@@ -8,14 +8,15 @@
 	import type { Comment, CommentTarget, Model, PlanStep, Profile } from '../model/types.js';
 	import type { Diagnostic } from '../model/validate.js';
 	import {
-		addComment,
-		deleteComment,
+		applyCommentOps,
+		enqueueCommentOp,
+		isCommentOp,
+		nextCommentId,
 		openCommentCounts,
 		openComments,
-		reopenComment,
-		replyToComment,
-		resolveComment,
-		resolveCommentTarget
+		remapCommentOpIds,
+		resolveCommentTarget,
+		type CommentOp
 	} from '../model/comments.js';
 	import { planStepBuildState, stepDiagramSpotlight } from '../model/plan.js';
 	import DiagramCanvas, { type FlowOverlay, type PlanOverlay } from './DiagramCanvas.svelte';
@@ -44,6 +45,15 @@
 		type FlowState
 	} from './sequence-player.js';
 	import { classify, initialState, isHighlighted, itemKeys, toggleHighlight, type FilterState, type ViewerExample } from './state.js';
+	import {
+		dragSidebarWidth,
+		loadSidebarWidth,
+		resolveSidebarWidths,
+		saveSidebarWidth,
+		SIDEBAR_SPECS,
+		stepSidebarWidth,
+		type SidebarSide
+	} from './sidebar.js';
 	import {
 		buildStandaloneHtml,
 		injectStandaloneHtml,
@@ -96,6 +106,13 @@
 	let commentsOpen = $state(false);
 	let commentSaveState: 'idle' | 'saving' | 'saved' | 'error' = $state('idle');
 	let commentSaveError = $state('');
+	let pendingCommentOps: CommentOp[] = $state([]);
+	let commentFlushInFlight = 0;
+	let commentFlushing = false;
+	const commentClientId =
+		typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+			? crypto.randomUUID()
+			: `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 	let pendingFlowId: string | undefined = init.flowId;
 	let diagram: Diagram | undefined = $state.raw();
 	let seqDiagram: SequenceDiagram | undefined = $state.raw();
@@ -131,6 +148,12 @@
 	let leftOpen = $state(false);
 	let leftCollapsed = $state(false);
 	let rightCollapsed = $state(false);
+	let leftWidth = $state(loadSidebarWidth('left'));
+	let rightWidth = $state(loadSidebarWidth('right'));
+	let resizingSide: SidebarSide | undefined = $state();
+	let bodyEl: HTMLElement | undefined = $state();
+	let bodyWidth = $state(typeof window === 'undefined' ? 1280 : window.innerWidth);
+	let dockedSeqWidth = $state(0);
 	let menuOpen = $state(false);
 	/** The step card in the compact layout, which floats over the diagram. */
 	let card: 'open' | 'collapsed' | 'hidden' = $state('open');
@@ -198,6 +221,16 @@
 				: activeSequence && seqDiagram
 					? !!seqSelected
 					: (!!active && !!tourState) || (!!diagram && !!filter.selected) || !!diagram?.notes.length
+	);
+	const sidebarWidths = $derived(
+		resolveSidebarWidths({
+			containerWidth: bodyWidth,
+			leftOpen: !compact && !leftCollapsed,
+			rightOpen: !compact && !rightCollapsed && hasRightContent,
+			leftWidth,
+			rightWidth,
+			reservedWidth: dockedSeqWidth
+		})
 	);
 	const compiledFlow = $derived.by(() => {
 		const res = checked;
@@ -278,6 +311,87 @@
 		mq.addEventListener('change', onChange);
 		return () => mq.removeEventListener('change', onChange);
 	});
+
+	// Keep desktop sidebar widths clamped to available body width (including docked sequence split).
+	$effect(() => {
+		const el = bodyEl;
+		const isDockedSeq =
+			!compact && !activeSequence && !!flowState && !!compiledFlow && !!flowSeqDiagram && flowSeqMode === 'docked';
+		if (!el || compact) {
+			dockedSeqWidth = 0;
+			return;
+		}
+		const sync = () => {
+			bodyWidth = el.clientWidth || window.innerWidth;
+			const docked = isDockedSeq ? el.querySelector<HTMLElement>('.seq-win.docked') : null;
+			dockedSeqWidth = docked ? docked.offsetWidth : 0;
+		};
+		sync();
+		if (typeof ResizeObserver === 'undefined') {
+			window.addEventListener('resize', sync);
+			return () => window.removeEventListener('resize', sync);
+		}
+		const ro = new ResizeObserver(sync);
+		ro.observe(el);
+		const docked = isDockedSeq ? el.querySelector<HTMLElement>('.seq-win.docked') : null;
+		if (docked) ro.observe(docked);
+		return () => ro.disconnect();
+	});
+
+	function setSidebarWidth(side: SidebarSide, next: number, persist = false) {
+		if (side === 'left') leftWidth = next;
+		else rightWidth = next;
+		if (persist) saveSidebarWidth(side, next);
+	}
+
+	function resetSidebarWidth(side: SidebarSide) {
+		setSidebarWidth(side, SIDEBAR_SPECS[side].defaultWidth, true);
+	}
+
+	function startSidebarResize(side: SidebarSide, e: PointerEvent) {
+		if (compact || e.button !== 0) return;
+		e.preventDefault();
+		const target = e.currentTarget as HTMLElement;
+		target.setPointerCapture(e.pointerId);
+		resizingSide = side;
+		const startX = e.clientX;
+		const origW = side === 'left' ? sidebarWidths.left : sidebarWidths.right;
+		const otherOpen = side === 'left' ? !rightCollapsed && hasRightContent : !leftCollapsed;
+		const otherW = otherOpen ? (side === 'left' ? sidebarWidths.right : sidebarWidths.left) : 0;
+		let latest = origW;
+		let moved = false;
+		const onMove = (ev: PointerEvent) => {
+			const dx = ev.clientX - startX;
+			if (dx !== 0) moved = true;
+			const container = bodyEl?.clientWidth || bodyWidth;
+			latest = dragSidebarWidth(side, origW, dx, container, otherW, dockedSeqWidth);
+			setSidebarWidth(side, latest);
+		};
+		const onUp = () => {
+			if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
+			target.removeEventListener('pointermove', onMove);
+			target.removeEventListener('pointerup', onUp);
+			target.removeEventListener('pointercancel', onUp);
+			resizingSide = undefined;
+			if (moved) saveSidebarWidth(side, latest);
+		};
+		target.addEventListener('pointermove', onMove);
+		target.addEventListener('pointerup', onUp);
+		target.addEventListener('pointercancel', onUp);
+	}
+
+	function onResizerKey(side: SidebarSide, e: KeyboardEvent) {
+		if (compact) return;
+		const current = side === 'left' ? sidebarWidths.left : sidebarWidths.right;
+		const otherOpen = side === 'left' ? !rightCollapsed && hasRightContent : !leftCollapsed;
+		const otherW = otherOpen ? (side === 'left' ? sidebarWidths.right : sidebarWidths.left) : 0;
+		const container = bodyEl?.clientWidth || bodyWidth;
+		const next = stepSidebarWidth(side, current, e.key, e.shiftKey, container, otherW, dockedSeqWidth);
+		if (next === undefined) return;
+		e.preventDefault();
+		e.stopPropagation();
+		setSidebarWidth(side, next, true);
+	}
 
 	// A drag that runs off the canvas must not rubber-band the page or pull to refresh.
 	$effect(() => {
@@ -368,6 +482,43 @@
 		};
 	});
 
+	function pendingOpsKey(modelObj?: unknown): string | undefined {
+		const rec = modelObj && typeof modelObj === 'object' && !Array.isArray(modelObj) ? (modelObj as Record<string, unknown>) : undefined;
+		const id = typeof rec?.id === 'string' && rec.id ? rec.id : typeof rec?.title === 'string' && rec.title ? rec.title : sourceName;
+		return id ? `docent:pending-comment-ops:${id}` : undefined;
+	}
+
+	function readPendingOps(key: string | undefined): CommentOp[] {
+		if (!key || typeof localStorage === 'undefined') return [];
+		try {
+			const raw = localStorage.getItem(key);
+			if (!raw) return [];
+			const parsed = JSON.parse(raw);
+			return Array.isArray(parsed) ? parsed.filter(isCommentOp) : [];
+		} catch {
+			return [];
+		}
+	}
+
+	function writePendingOps(key: string | undefined, ops: CommentOp[]) {
+		if (!key || typeof localStorage === 'undefined') return;
+		try {
+			if (ops.length > 0) localStorage.setItem(key, JSON.stringify(ops));
+			else localStorage.removeItem(key);
+		} catch {
+			/* ignore storage quota errors */
+		}
+	}
+
+	function setModelComments(next: Comment[]) {
+		if (!modelJson || typeof modelJson !== 'object' || Array.isArray(modelJson)) return;
+		const copy = { ...(modelJson as Record<string, unknown>) };
+		if (next.length > 0) copy.comments = next;
+		else delete copy.comments;
+		reloading = !!diagram;
+		modelJson = copy;
+	}
+
 	async function loadServed(reload: boolean) {
 		if (!src) return;
 		try {
@@ -378,10 +529,27 @@
 			};
 			const profileUrl = params.get('profile');
 			const [m, p] = await Promise.all([get(src), profileUrl ? get(profileUrl) : Promise.resolve(undefined)]);
+			let hydrated = m;
+			if (commentsApi && m && typeof m === 'object' && !Array.isArray(m)) {
+				const key = pendingOpsKey(m);
+				const restored = pendingCommentOps.length > 0 ? pendingCommentOps : readPendingOps(key);
+				if (restored.length > 0) {
+					pendingCommentOps = restored;
+					const base = Array.isArray((m as { comments?: unknown }).comments) ? ((m as { comments: Comment[] }).comments) : [];
+					const merged = applyCommentOps(base, restored).comments;
+					const copy = { ...(m as Record<string, unknown>) };
+					if (merged.length > 0) copy.comments = merged;
+					else delete copy.comments;
+					hydrated = copy;
+				}
+			}
 			reloading = reload && !!diagram;
-			modelJson = m;
+			modelJson = hydrated;
 			profileJson = p;
 			exampleId = '';
+			if (commentsApi && pendingCommentOps.length > 0) {
+				void flushPendingComments();
+			}
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -395,6 +563,24 @@
 		const es = new EventSource(live);
 		es.addEventListener('change', () => {
 			if (!untrack(() => exampleId)) loadServed(true); // not after the reader picked an example
+		});
+		es.addEventListener('comments', (ev) => {
+			if (untrack(() => exampleId)) return;
+			try {
+				const data = JSON.parse((ev as MessageEvent<string>).data) as { comments?: Comment[]; clientId?: string | null };
+				if (!Array.isArray(data.comments)) return;
+				const queued = untrack(() => pendingCommentOps);
+				if (data.clientId === commentClientId && queued.length === 0) return;
+				const merged = queued.length > 0 ? applyCommentOps(data.comments, queued).comments : data.comments;
+				setModelComments(merged);
+			} catch {
+				/* ignore malformed SSE payload */
+			}
+		});
+		es.addEventListener('open', () => {
+			if (!untrack(() => exampleId) && untrack(() => pendingCommentOps.length) > 0) {
+				void flushPendingComments();
+			}
 		});
 		return () => es.close();
 	});
@@ -688,32 +874,64 @@
 		}
 	}
 
-	async function persistComments(next: Comment[]) {
+	async function flushPendingComments() {
+		if (!liveCommentsEnabled || !commentsApi || commentFlushing) return;
+		if (pendingCommentOps.length === 0) return;
+		commentFlushing = true;
+		try {
+			while (pendingCommentOps.length > 0 && liveCommentsEnabled && commentsApi) {
+				const batch = pendingCommentOps.slice();
+				commentFlushInFlight = batch.length;
+				commentSaveState = 'saving';
+				try {
+					const r = await fetch(commentsApi, {
+						method: 'PATCH',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ ops: batch, clientId: commentClientId })
+					});
+					if (!r.ok) {
+						const errBody = (await r.json().catch(() => ({}))) as { error?: string };
+						throw new Error(errBody.error ?? `${r.status} ${r.statusText}`);
+					}
+					const payload = (await r.json()) as { comments?: Comment[]; idMap?: Record<string, string> };
+					const remaining = remapCommentOpIds(pendingCommentOps.slice(batch.length), payload.idMap ?? {});
+					commentFlushInFlight = 0;
+					pendingCommentOps = remaining;
+					writePendingOps(pendingOpsKey(modelJson), remaining);
+					if (Array.isArray(payload.comments)) {
+						const display = remaining.length > 0 ? applyCommentOps(payload.comments, remaining).comments : payload.comments;
+						setModelComments(display);
+					}
+					commentSaveError = '';
+					commentSaveState = remaining.length > 0 ? 'saving' : 'saved';
+				} catch (e) {
+					commentFlushInFlight = 0;
+					commentSaveState = 'error';
+					commentSaveError = e instanceof Error ? e.message : String(e);
+					break;
+				}
+			}
+		} finally {
+			commentFlushInFlight = 0;
+			commentFlushing = false;
+		}
+	}
+
+	function commitCommentOp(op: CommentOp) {
 		if (!modelJson || typeof modelJson !== 'object' || Array.isArray(modelJson)) return;
-		const copy = { ...(modelJson as Record<string, unknown>) };
-		if (next.length > 0) copy.comments = next;
-		else delete copy.comments;
-		reloading = !!diagram;
-		modelJson = copy;
+		const { comments: next } = applyCommentOps(allComments, [op]);
+		setModelComments(next);
 
 		if (liveCommentsEnabled && commentsApi) {
-			commentSaveState = 'saving';
-			commentSaveError = '';
-			try {
-				const r = await fetch(commentsApi, {
-					method: 'PATCH',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ comments: next })
-				});
-				if (!r.ok) {
-					const errBody = (await r.json().catch(() => ({}))) as { error?: string };
-					throw new Error(errBody.error ?? `${r.status} ${r.statusText}`);
-				}
+			const updatedQueue = enqueueCommentOp(pendingCommentOps, op, commentFlushInFlight);
+			pendingCommentOps = updatedQueue;
+			writePendingOps(pendingOpsKey(modelJson), updatedQueue);
+			if (updatedQueue.length === 0) {
 				commentSaveState = 'saved';
-			} catch (e) {
-				commentSaveState = 'error';
-				commentSaveError = e instanceof Error ? e.message : String(e);
+				commentSaveError = '';
+				return;
 			}
+			void flushPendingComments();
 		} else if (typeof localStorage !== 'undefined' && checked?.model) {
 			try {
 				localStorage.setItem(`docent:comments:${checked.model.id ?? checked.model.title}`, JSON.stringify(next));
@@ -726,35 +944,48 @@
 	function handleAddComment(target: CommentTarget, body: string, author?: string, targetLabel?: string) {
 		const m = checked?.model;
 		const resolved = m ? resolveCommentTarget(m, target) : undefined;
-		const { comments } = addComment(allComments, {
+		commitCommentOp({
+			type: 'add',
+			localId: nextCommentId(allComments),
 			target,
 			targetLabel: targetLabel ?? resolved?.label,
 			body,
-			author
+			author,
+			now: new Date().toISOString()
 		});
-		void persistComments(comments);
+	}
+
+	function handleEditComment(id: string, body: string) {
+		commitCommentOp({ type: 'edit', id, body });
 	}
 
 	function handleReplyComment(id: string, body: string, author?: string) {
-		void persistComments(replyToComment(allComments, id, { body, author }));
+		commitCommentOp({ type: 'reply', id, body, author, now: new Date().toISOString() });
 	}
 
 	function handleResolveComment(id: string, resolution?: string) {
-		void persistComments(resolveComment(allComments, id, { resolution }));
+		commitCommentOp({ type: 'resolve', id, resolution, now: new Date().toISOString() });
 	}
 
 	function handleReopenComment(id: string) {
-		void persistComments(reopenComment(allComments, id));
+		commitCommentOp({ type: 'reopen', id });
 	}
 
 	function handleDeleteComment(id: string) {
-		void persistComments(deleteComment(allComments, id));
+		commitCommentOp({ type: 'delete', id });
 	}
 
 	function navigateToCommentTarget(target: CommentTarget) {
 		const m = checked?.model;
 		if (!m) return;
 		const res = resolveCommentTarget(m, target);
+		if (res.tourId) {
+			const t = tours.find((x) => x.id === res.tourId);
+			if (t) {
+				applyStep(startTour(t, res.tourStepId));
+				return;
+			}
+		}
 		if (res.tab === 'plan' && m.plan) {
 			openPlanTab(res.selectId);
 			return;
@@ -1056,6 +1287,7 @@
 			isOn={isReqHighlighted}
 			ontoggle={toggleRequirement}
 			onaddcomment={handleAddComment}
+			oneditcomment={handleEditComment}
 			onreplycomment={handleReplyComment}
 			onresolvecomment={handleResolveComment}
 			onreopencomment={handleReopenComment}
@@ -1273,6 +1505,7 @@
 		ontoggleparallel={(next) => (planShowParallel = next)}
 		onhoverids={(ids) => (planHoverIds = ids)}
 		onaddcomment={handleAddComment}
+		oneditcomment={handleEditComment}
 		onreplycomment={handleReplyComment}
 		onresolvecomment={handleResolveComment}
 		onreopencomment={handleReopenComment}
@@ -1297,6 +1530,7 @@
 		ontogglereq={toggleRequirement}
 		onopenplan={hasPlan ? (tid) => openPlanTab(tid) : undefined}
 		onaddcomment={handleAddComment}
+		oneditcomment={handleEditComment}
 		onreplycomment={handleReplyComment}
 		onresolvecomment={handleResolveComment}
 		onreopencomment={handleReopenComment}
@@ -1327,6 +1561,7 @@
 	class="viewer"
 	class:compact
 	class:dragging
+	class:resizing={resizingSide !== undefined}
 	role="application"
 	ondragover={(e) => {
 		e.preventDefault();
@@ -1409,7 +1644,27 @@
 		{/if}
 	</header>
 
-	<div class="body">
+	{#if liveCommentsEnabled && (commentSaveState === 'error' || (pendingCommentOps.length > 0 && (commentSaveState !== 'saving' || !!commentSaveError)))}
+		<div class="save-banner" role="alert">
+			<span>
+				<strong>Comment save failed</strong>
+				{#if pendingCommentOps.length > 0}
+					— {pendingCommentOps.length} change{pendingCommentOps.length === 1 ? '' : 's'} backed up locally in this browser and will auto-sync when the server reconnects.
+				{/if}
+				{#if commentSaveError}
+					<code class="save-err-detail">{commentSaveError}</code>
+				{/if}
+			</span>
+			<span class="save-banner-actions">
+				<button onclick={() => void flushPendingComments()} disabled={commentSaveState === 'saving'}>
+					{commentSaveState === 'saving' ? 'Retrying…' : 'Retry save'}
+				</button>
+				<button onclick={downloadModelJson}>Download JSON</button>
+			</span>
+		</div>
+	{/if}
+
+	<div class="body" bind:this={bodyEl}>
 		{#if compact}
 			{#if leftOpen && (activeSequence ? seqDiagram : diagram)}
 				<aside class="left floating">
@@ -1422,7 +1677,7 @@
 				</aside>
 			{/if}
 		{:else if !leftCollapsed}
-			<aside class="left">
+			<aside class="left" style:width="{sidebarWidths.left}px">
 				<button
 					class="rail-collapse left-collapse"
 					aria-label="Collapse left sidebar"
@@ -1435,6 +1690,23 @@
 					{@render side(diagram)}
 				{/if}
 			</aside>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<div
+				class="rail-resizer left-resizer"
+				class:active={resizingSide === 'left'}
+				role="separator"
+				aria-orientation="vertical"
+				aria-label="Resize left sidebar"
+				aria-valuemin={SIDEBAR_SPECS.left.minWidth}
+				aria-valuemax={sidebarWidths.leftMax}
+				aria-valuenow={sidebarWidths.left}
+				tabindex="0"
+				title="Drag to resize left sidebar (double-click to reset)"
+				onpointerdown={(e) => startSidebarResize('left', e)}
+				ondblclick={() => resetSidebarWidth('left')}
+				onkeydown={(e) => onResizerKey('left', e)}
+			></div>
 		{/if}
 		<main class="canvas" data-sheet={compact ? sheetShape : undefined}>
 			{#if !compact && leftCollapsed}
@@ -1470,6 +1742,7 @@
 					onselectitem={selectFromPlan}
 					onopenplan={hasPlan ? (sid) => openPlanTab(sid) : undefined}
 					onaddcomment={handleAddComment}
+					oneditcomment={handleEditComment}
 					onreplycomment={handleReplyComment}
 					onresolvecomment={handleResolveComment}
 					onreopencomment={handleReopenComment}
@@ -1485,6 +1758,7 @@
 					onspotlightstep={spotlightPlanStep}
 					onstartplantour={tours.some((t) => t.generated === 'plan') ? () => switchTour(tours.find((t) => t.generated === 'plan')!.id) : undefined}
 					onaddcomment={handleAddComment}
+					oneditcomment={handleEditComment}
 					onreplycomment={handleReplyComment}
 					onresolvecomment={handleResolveComment}
 					onreopencomment={handleReopenComment}
@@ -1650,8 +1924,11 @@
 							liveWriteBack={liveCommentsEnabled}
 							saveState={commentSaveState}
 							saveError={commentSaveError}
+							pendingCount={pendingCommentOps.length}
+							onretry={() => void flushPendingComments()}
 							onnavigate={navigateToCommentTarget}
 							onadd={handleAddComment}
+							onedit={handleEditComment}
 							onreply={handleReplyComment}
 							onresolve={handleResolveComment}
 							onreopen={handleReopenComment}
@@ -1668,6 +1945,7 @@
 							comments={allComments}
 							onselect={(next) => (seqSelected = next)}
 							onaddcomment={handleAddComment}
+							oneditcomment={handleEditComment}
 							onreplycomment={handleReplyComment}
 							onresolvecomment={handleResolveComment}
 							onreopencomment={handleReopenComment}
@@ -1740,7 +2018,24 @@
 			/>
 		{/if}
 		{#if !compact && !rightCollapsed && hasRightContent}
-			<div class="right">
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<div
+				class="rail-resizer right-resizer"
+				class:active={resizingSide === 'right'}
+				role="separator"
+				aria-orientation="vertical"
+				aria-label="Resize right panel"
+				aria-valuemin={SIDEBAR_SPECS.right.minWidth}
+				aria-valuemax={sidebarWidths.rightMax}
+				aria-valuenow={sidebarWidths.right}
+				tabindex="0"
+				title="Drag to resize right panel (double-click to reset)"
+				onpointerdown={(e) => startSidebarResize('right', e)}
+				ondblclick={() => resetSidebarWidth('right')}
+				onkeydown={(e) => onResizerKey('right', e)}
+			></div>
+			<div class="right" style:width="{sidebarWidths.right}px">
 				<button
 					class="rail-collapse right-collapse"
 					aria-label="Collapse right panel"
@@ -1754,8 +2049,11 @@
 						liveWriteBack={liveCommentsEnabled}
 						saveState={commentSaveState}
 						saveError={commentSaveError}
+						pendingCount={pendingCommentOps.length}
+						onretry={() => void flushPendingComments()}
 						onnavigate={navigateToCommentTarget}
 						onadd={handleAddComment}
+						onedit={handleEditComment}
 						onreply={handleReplyComment}
 						onresolve={handleResolveComment}
 						onreopen={handleReopenComment}
@@ -1770,6 +2068,7 @@
 						comments={allComments}
 						onselect={(next) => (seqSelected = next)}
 						onaddcomment={handleAddComment}
+						oneditcomment={handleEditComment}
 						onreplycomment={handleReplyComment}
 						onresolvecomment={handleResolveComment}
 						onreopencomment={handleReopenComment}
@@ -1805,6 +2104,10 @@
 	.viewer.dragging {
 		outline: 3px dashed #6366f1;
 		outline-offset: -6px;
+	}
+	.viewer.resizing {
+		user-select: none;
+		cursor: col-resize;
 	}
 	.bar {
 		display: flex;
@@ -1969,7 +2272,42 @@
 		width: 290px;
 		flex: none;
 		overflow: auto;
-		border-right: 1px solid #e2e8f0;
+	}
+	.rail-resizer {
+		position: relative;
+		flex: none;
+		width: 1px;
+		background: #e2e8f0;
+		cursor: col-resize;
+		touch-action: none;
+		z-index: 6;
+		transition: background 120ms ease;
+	}
+	.rail-resizer::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -4px;
+		right: -4px;
+	}
+	.rail-resizer:hover,
+	.rail-resizer:focus-visible,
+	.rail-resizer.active {
+		background: #2563eb;
+		outline: none;
+	}
+	.rail-resizer:hover::after,
+	.rail-resizer:focus-visible::after,
+	.rail-resizer.active::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -1px;
+		right: -1px;
+		background: rgba(37, 99, 235, 0.28);
+		pointer-events: none;
 	}
 	.panel-toggle {
 		display: inline-flex;
@@ -2075,7 +2413,6 @@
 		width: 340px;
 		flex: none;
 		overflow: auto;
-		border-left: 1px solid #e2e8f0;
 	}
 	.notes {
 		padding: 14px;
@@ -2109,6 +2446,46 @@
 		font-size: 10.5px;
 		font-weight: 700;
 		margin-right: 6px;
+	}
+	.save-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
+		padding: 6px 14px;
+		background: #fef2f2;
+		border-bottom: 1.5px solid #dc2626;
+		color: #991b1b;
+		font-size: 12.5px;
+	}
+	.save-err-detail {
+		margin-left: 6px;
+		font-size: 11.5px;
+		color: #7f1d1d;
+	}
+	.save-banner-actions {
+		display: flex;
+		gap: 6px;
+		flex: none;
+	}
+	.save-banner-actions button {
+		font: inherit;
+		font-size: 11.5px;
+		font-weight: 600;
+		padding: 2px 8px;
+		border: 1px solid #dc2626;
+		border-radius: 4px;
+		background: #fff;
+		color: #991b1b;
+		cursor: pointer;
+	}
+	.save-banner-actions button:hover:not(:disabled) {
+		background: #fee2e2;
+	}
+	.save-banner-actions button:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 	.errors {
 		margin: 16px;

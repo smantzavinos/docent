@@ -7,11 +7,13 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv } from 'ajv';
+import { applyCommentOps, isCommentOp, type CommentOp } from '../model/comments.js';
 import { modelSchema } from '../model/schema.js';
 import type { Comment } from '../model/types.js';
 
 const API = '/__docent';
 const MAX_COMMENTS_BYTES = 2 * 1024 * 1024;
+let tmpSeq = 0;
 const ajv = new Ajv({ allErrors: true, strict: false });
 const validateCommentsArray = ajv.compile({
 	type: 'object',
@@ -61,7 +63,7 @@ export function writeModelComments(file: string, comments: Comment[]): void {
 	else delete parsed.comments;
 
 	const serialized = JSON.stringify(parsed, null, indent) + trailingNewline;
-	const tmp = join(dirname(file), `.${basename(file)}.docent-tmp-${process.pid}-${Date.now()}`);
+	const tmp = join(dirname(file), `.${basename(file)}.docent-tmp-${process.pid}-${Date.now()}-${++tmpSeq}`);
 	try {
 		writeFileSync(tmp, serialized, 'utf8');
 		renameSync(tmp, file);
@@ -73,6 +75,41 @@ export function writeModelComments(file: string, comments: Comment[]): void {
 		}
 		throw e;
 	}
+}
+
+/** Read the current `comments` array from a model JSON file on disk. */
+function readModelComments(file: string): Comment[] {
+	const raw = readFileSync(file, 'utf8');
+	let parsed: Record<string, unknown>;
+	try {
+		parsed = JSON.parse(raw) as Record<string, unknown>;
+	} catch (e) {
+		throw new Error(`${file} contains invalid JSON: ${(e as Error).message}`);
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error(`${file} is not a JSON object`);
+	}
+	return Array.isArray(parsed.comments) ? (parsed.comments as Comment[]) : [];
+}
+
+/**
+ * Atomically apply one or more comment operations against the latest `comments` on disk,
+ * validate the resulting array, and persist it. Because operations are applied against the
+ * current file contents rather than replacing the whole array from a tab's memory, a stale
+ * tab can never clobber comments written elsewhere.
+ */
+function mutateModelComments(
+	file: string,
+	ops: CommentOp[]
+): { comments: Comment[]; idMap: Record<string, string> } {
+	const current = readModelComments(file);
+	const { comments, idMap } = applyCommentOps(current, ops);
+	const invalid = checkCommentsPayload(comments);
+	if (invalid) {
+		throw Object.assign(new Error(invalid), { status: 400 });
+	}
+	writeModelComments(file, comments);
+	return { comments, idMap };
 }
 
 function isLoopback(addr: string | undefined): boolean {
@@ -212,6 +249,15 @@ export async function serveViewer(o: ViewOptions): Promise<{ url: string; close:
 	};
 
 	let selfWriteUntil = 0;
+	let writeQueue: Promise<void> = Promise.resolve();
+	const runSerialized = <T>(fn: () => T): Promise<T> => {
+		const next = writeQueue.then(fn, fn);
+		writeQueue = next.then(
+			() => undefined,
+			() => undefined
+		);
+		return next;
+	};
 
 	const server = createServer((req, res) => {
 		const url = new URL(req.url ?? '/', 'http://localhost');
@@ -229,17 +275,40 @@ export async function serveViewer(o: ViewOptions): Promise<{ url: string; close:
 			}
 			void (async () => {
 				try {
-					const body = (await readJsonBody(req, MAX_COMMENTS_BYTES)) as { comments?: unknown };
-					const invalid = checkCommentsPayload(body?.comments);
-					if (invalid) {
-						sendJson(res, 400, { error: invalid });
+					const body = (await readJsonBody(req, MAX_COMMENTS_BYTES)) as {
+						op?: unknown;
+						ops?: unknown;
+						clientId?: unknown;
+					};
+					const clientId = typeof body?.clientId === 'string' ? body.clientId : null;
+					let ops: CommentOp[];
+					if (body && typeof body === 'object' && 'op' in body && body.op !== undefined) {
+						if (!isCommentOp(body.op)) {
+							sendJson(res, 400, { error: 'invalid comment operation' });
+							return;
+						}
+						ops = [body.op];
+					} else if (body && typeof body === 'object' && 'ops' in body && body.ops !== undefined) {
+						if (!Array.isArray(body.ops) || body.ops.length === 0 || !body.ops.every(isCommentOp)) {
+							sendJson(res, 400, { error: 'invalid comment operations payload' });
+							return;
+						}
+						ops = body.ops;
+					} else {
+						sendJson(res, 400, { error: 'expected { op } or { ops } payload' });
 						return;
 					}
-					const comments = body.comments as Comment[];
-					selfWriteUntil = Date.now() + 450;
-					writeModelComments(file, comments);
-					selfWriteUntil = Date.now() + 450;
-					sendJson(res, 200, { ok: true, count: comments.length, comments });
+
+					const result = await runSerialized(() => {
+						selfWriteUntil = Date.now() + 450;
+						const mutated = mutateModelComments(file, ops);
+						selfWriteUntil = Date.now() + 450;
+						return mutated;
+					});
+
+					const eventPayload = JSON.stringify({ comments: result.comments, clientId });
+					for (const c of clients) c.write(`event: comments\ndata: ${eventPayload}\n\n`);
+					sendJson(res, 200, { ok: true, count: result.comments.length, comments: result.comments, idMap: result.idMap });
 				} catch (err) {
 					const status = (err as { status?: number }).status ?? 500;
 					sendJson(res, status, { error: (err as Error).message });

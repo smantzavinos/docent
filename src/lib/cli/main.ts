@@ -26,6 +26,7 @@ import { approvedChangeTargets, computePlanWaves } from '../model/plan.js';
 import {
 	addComment,
 	commentTargetKey,
+	editComment,
 	formatCommentsMarkdown,
 	openComments,
 	parseCommentTarget,
@@ -53,6 +54,7 @@ Usage:
   docent diff     <model.json> --base commit [--only aspects] [--json] [--out review.json] [--profile p.json]
   docent comments <model.json> [--profile p.json] [--open | --resolved | --all] [--target key] [--json] [--fail-on-open]
   docent comments add <model.json> --target <kind[:id[:subId]]> --body <text> [--author name]
+  docent comments edit <model.json> <commentId> --body <text>
   docent comments reply <model.json> <commentId> --body <text> [--author name]
   docent comments resolve <model.json> <commentId> [--resolution text] [--by name]
   docent comments reopen <model.json> <commentId>
@@ -559,7 +561,7 @@ function diff(first: string, second: string | undefined, flags: Map<string, stri
 
 function commentsCmd(first: string, second: string | undefined, third: string | undefined, flags: Map<string, string | true>): number {
 	const str = (k: string) => (typeof flags.get(k) === 'string' ? (flags.get(k) as string) : undefined);
-	const subcmds = new Set(['add', 'reply', 'resolve', 'reopen']);
+	const subcmds = new Set(['add', 'edit', 'reply', 'resolve', 'reopen']);
 	if (subcmds.has(first)) {
 		if (!second) {
 			console.error(`docent comments ${first}: missing <model.json>`);
@@ -609,7 +611,14 @@ function commentsCmd(first: string, second: string | undefined, third: string | 
 			return 1;
 		}
 		let next = existing;
-		if (first === 'reply') {
+		if (first === 'edit') {
+			const body = str('body');
+			if (!body || !body.trim()) {
+				console.error('docent comments edit requires --body <text>');
+				return 1;
+			}
+			next = editComment(existing, third, body);
+		} else if (first === 'reply') {
 			const body = str('body');
 			if (!body) {
 				console.error('docent comments reply requires --body <text>');
@@ -627,7 +636,8 @@ function commentsCmd(first: string, second: string | undefined, third: string | 
 			return 1;
 		}
 		writeModelComments(second, next);
-		console.log(`${first === 'reply' ? 'replied to' : first === 'resolve' ? 'resolved' : 'reopened'} comment ${third}`);
+		const verb = first === 'edit' ? 'edited' : first === 'reply' ? 'replied to' : first === 'resolve' ? 'resolved' : 'reopened';
+		console.log(`${verb} comment ${third}`);
 		return 0;
 	}
 

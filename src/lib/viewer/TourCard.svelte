@@ -11,7 +11,7 @@
 		testCoverage,
 		testSpotlightIds
 	} from '../model/plan.js';
-	import { openComments } from '../model/comments.js';
+	import { commentTargetKey, openCommentCounts, openComments } from '../model/comments.js';
 	import { normalizeTestStep } from '../model/trace.js';
 	import type { DiagramNote } from '../render/diagram.js';
 	import CommentThread from './CommentThread.svelte';
@@ -42,6 +42,7 @@
 		ontoggleparallel,
 		onhoverids,
 		onaddcomment,
+		oneditcomment,
 		onreplycomment,
 		onresolvecomment,
 		onreopencomment,
@@ -84,6 +85,7 @@
 		ontoggleparallel?: (next: boolean) => void;
 		onhoverids?: (ids: string[] | undefined) => void;
 		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		oneditcomment?: (id: string, body: string) => void;
 		onreplycomment?: (id: string, body: string, author?: string) => void;
 		onresolvecomment?: (id: string, resolution?: string) => void;
 		onreopencomment?: (id: string) => void;
@@ -133,6 +135,33 @@
 	});
 	let listOpen = $state(false);
 	let copiedGateId: string | undefined = $state();
+	let expandAllReqDetails = $state(false);
+	const hasReqDetails = $derived(requirements.some((r) => detailLines(r).length > 0));
+	const canComment = $derived(!!(onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment));
+	const openCounts = $derived(openCommentCounts(comments));
+
+	function commentInfoForStep(s: Tour['steps'][number]): { target: CommentTarget; label: string } {
+		if (isPlanTour && s.generated === 'plan-step' && s.planStepId) {
+			const ps = planStepById(plan, s.planStepId);
+			return {
+				target: { kind: 'planStep', id: s.planStepId },
+				label: ps ? `${ps.id}: ${ps.title}` : s.title
+			};
+		}
+		if (isPlanTour && s.generated === 'plan-overview') {
+			return { target: { kind: 'model', subId: 'plan' }, label: 'Implementation Plan' };
+		}
+		return {
+			target: { kind: 'tour', id: tour.id, subId: s.id },
+			label: `${tour.title} · ${s.title}`
+		};
+	}
+
+	function stepOpenCommentCount(s: Tour['steps'][number]): number {
+		return openCounts.get(commentTargetKey(commentInfoForStep(s).target)) ?? 0;
+	}
+
+	const stepComment = $derived(commentInfoForStep(step));
 
 	function tourTabLabel(t: Tour): string {
 		if (t.generated === 'plan') return 'Plan tour';
@@ -212,7 +241,16 @@
 				{#if !isPlanTour || !model}
 					<div class="dots" aria-hidden="true">
 						{#each tour.steps as s, i (s.id)}
-							<button class="dot" class:on={i === index} class:done={i < index} onclick={() => ongoto(i)} title={s.title} tabindex="-1"></button>
+							{@const cCount = stepOpenCommentCount(s)}
+							<button
+								class="dot"
+								class:on={i === index}
+								class:done={i < index}
+								class:has-comments={cCount > 0}
+								onclick={() => ongoto(i)}
+								title={cCount > 0 ? `${s.title} (${cCount} open comment${cCount === 1 ? '' : 's'})` : s.title}
+								tabindex="-1"
+							></button>
 						{/each}
 					</div>
 				{/if}
@@ -462,8 +500,18 @@
 
 	{#if step.generated === 'requirements'}
 		<div class="reqlist" aria-label="Requirements">
+			{#if hasReqDetails}
+				<div class="reqlist-bar">
+					<button class="req-expand-all" onclick={() => (expandAllReqDetails = !expandAllReqDetails)}>
+						{expandAllReqDetails ? 'Collapse details' : 'Expand all details'}
+					</button>
+				</div>
+			{/if}
 			{#each groupRequirementsForReview(requirements, profile) as grp (grp.id)}
-				<h3>{grp.label}</h3>
+				<h3 class="req-grp">
+					<span>{grp.label}</span>
+					<span class="req-grp-count">{grp.items.length}</span>
+				</h3>
 				<ul>
 					{#each grp.items as r (r.id)}
 						{@const n = satisfiedCounts?.get(r.id) ?? 0}
@@ -472,24 +520,33 @@
 						<li class:derived={isDerived(r)}>
 							{#if n && ontogglereq}
 								<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
-									<span class="rid">{r.id}</span>
-									<span class="rt">
-										{r.title}{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}<span class="met">→ {n}</span>
-										{#if r.target}<small>Target: <code>{r.target}</code></small>{/if}
-										{#if r.source}<small>Source: {r.source}</small>{/if}
-										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									<span class="req-top">
+										<span class="rid">{r.id}</span>
+										{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}
+										{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
+										<span class="met">→ {n}</span>
 									</span>
+									<span class="rt">{r.title}</span>
+									{#if r.target}<small class="meta" title={r.target}>Target: <code>{r.target}</code></small>{/if}
+									{#if r.source}<small class="meta">Source: {r.source}</small>{/if}
 								</button>
 							{:else}
 								<div class="req-row">
-									<span class="rid">{r.id}</span>
-									<span class="rt">
-										{r.title}{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
-										{#if r.target}<small>Target: <code>{r.target}</code></small>{/if}
-										{#if r.source}<small>Source: {r.source}</small>{/if}
-										{#each details as line, i (i)}<small class="detail">{line}</small>{/each}
+									<span class="req-top">
+										<span class="rid">{r.id}</span>
+										{#if dBadge}<em class="tag durable">{dBadge}</em>{/if}
+										{#if isDerived(r)}<em class="tag">derived · confirm</em>{/if}
 									</span>
+									<span class="rt">{r.title}</span>
+									{#if r.target}<small class="meta" title={r.target}>Target: <code>{r.target}</code></small>{/if}
+									{#if r.source}<small class="meta">Source: {r.source}</small>{/if}
 								</div>
+							{/if}
+							{#if details.length}
+								<details class="req-more" open={expandAllReqDetails}>
+									<summary>Details</summary>
+									{#each details as line, i (i)}<p>{line}</p>{/each}
+								</details>
 							{/if}
 						</li>
 					{/each}
@@ -503,11 +560,17 @@
 				<li>
 					{#if n && ontogglereq}
 						<button class="req-btn" class:on={isReqOn?.(r.id)} onclick={() => ontogglereq(r.id)} title={`Highlight the ${n} item${n === 1 ? '' : 's'} that meet it`}>
-							<span class="rid">{r.id}</span>
-							<span class="rt">{r.title}<span class="met">→ {n}</span></span>
+							<span class="req-top">
+								<span class="rid">{r.id}</span>
+								<span class="met">→ {n}</span>
+							</span>
+							<span class="rt">{r.title}</span>
 						</button>
 					{:else}
-						<span class="rid">{r.id}</span> {r.title}
+						<div class="req-row">
+							<span class="req-top"><span class="rid">{r.id}</span></span>
+							<span class="rt">{r.title}</span>
+						</div>
 					{/if}
 				</li>
 			{/each}
@@ -528,33 +591,22 @@
 		</div>
 	{/each}
 
-	{#if isPlanTour && onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment}
+	{#if canComment}
 		<div class="tour-comments">
-			{#if step.generated === 'plan-step' && planStep}
+			{#key commentTargetKey(stepComment.target)}
 				<CommentThread
 					{comments}
-					target={{ kind: 'planStep', id: planStep.id }}
-					targetLabel={`${planStep.id}: ${planStep.title}`}
+					target={stepComment.target}
+					targetLabel={stepComment.label}
 					compact={true}
-					onadd={onaddcomment}
-					onreply={onreplycomment}
-					onresolve={onresolvecomment}
-					onreopen={onreopencomment}
-					ondelete={ondeletecomment}
+					onadd={onaddcomment!}
+					onedit={oneditcomment}
+					onreply={onreplycomment!}
+					onresolve={onresolvecomment!}
+					onreopen={onreopencomment!}
+					ondelete={ondeletecomment!}
 				/>
-			{:else if step.generated === 'plan-overview'}
-				<CommentThread
-					{comments}
-					target={{ kind: 'model', subId: 'plan' }}
-					targetLabel="Implementation Plan"
-					compact={true}
-					onadd={onaddcomment}
-					onreply={onreplycomment}
-					onresolve={onresolvecomment}
-					onreopen={onreopencomment}
-					ondelete={ondeletecomment}
-				/>
-			{/if}
+			{/key}
 		</div>
 	{/if}
 
@@ -566,7 +618,13 @@
 	{#if listOpen}
 		<ol class="steps">
 			{#each tour.steps as s, i (s.id)}
-				<li><button class:on={i === index} onclick={() => ongoto(i)}>{i + 1}. {s.title}</button></li>
+				{@const cCount = stepOpenCommentCount(s)}
+				<li>
+					<button class:on={i === index} onclick={() => ongoto(i)}>
+						<span class="step-label">{i + 1}. {s.title}</span>
+						{#if cCount > 0}<span class="step-cmt-badge" title={`${cCount} open comment${cCount === 1 ? '' : 's'}`}>💬 {cCount}</span>{/if}
+					</button>
+				</li>
 			{/each}
 		</ol>
 	{/if}
@@ -754,19 +812,51 @@
 	}
 	.reqlist {
 		margin: 8px 0;
-		padding: 4px 10px 8px;
+		padding: 6px 10px 8px;
 		border-left: 3px solid #b45309;
+		border-radius: 0 4px 4px 0;
 		background: #fffdf7;
 		font-size: 12.5px;
-		max-height: 50vh;
-		overflow: auto;
+		min-width: 0;
 	}
-	.reqlist h3 {
-		margin: 8px 0 2px;
+	.reqlist-bar {
+		display: flex;
+		justify-content: flex-end;
+		margin-bottom: 2px;
+	}
+	.req-expand-all {
+		border: 0;
+		background: none;
+		padding: 1px 4px;
+		font: inherit;
+		font-size: 11px;
+		color: #92400e;
+		cursor: pointer;
+		border-radius: 3px;
+	}
+	.req-expand-all:hover {
+		background: #fef3c7;
+	}
+	.req-grp {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 6px;
+		margin: 10px 0 4px;
+		padding-bottom: 3px;
+		border-bottom: 1px solid #f3e8c8;
 		font-size: 10px;
-		letter-spacing: 0.08em;
+		letter-spacing: 0.07em;
 		text-transform: uppercase;
 		color: #64748b;
+	}
+	.req-grp:first-of-type {
+		margin-top: 4px;
+	}
+	.req-grp-count {
+		flex: none;
+		font-weight: 700;
+		color: #94a3b8;
 	}
 	.reqlist ul {
 		list-style: none;
@@ -776,15 +866,23 @@
 	.reqlist li {
 		padding: 1px 0;
 	}
+	.reqlist li + li,
+	.meets li + li {
+		margin-top: 4px;
+		padding-top: 4px;
+		border-top: 1px solid #f5ebd1;
+	}
 	.req-row,
 	.req-btn {
 		display: flex;
-		gap: 8px;
+		flex-direction: column;
+		gap: 3px;
 		box-sizing: border-box;
 		width: 100%;
-		padding: 2px 4px;
+		min-width: 0;
+		padding: 4px 5px;
 		border: 1px solid transparent;
-		border-radius: 3px;
+		border-radius: 4px;
 		background: none;
 		text-align: left;
 		font: inherit;
@@ -802,37 +900,74 @@
 		background: #fde68a;
 		border-color: #b45309;
 	}
-	.reqlist small {
+	.req-top {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 3px 6px;
+		min-width: 0;
+	}
+	.rt {
 		display: block;
-		color: #64748b;
+		min-width: 0;
+		overflow-wrap: break-word;
 	}
-	.reqlist small.detail {
-		color: #475569;
-		margin-top: 2px;
-	}
-	.met {
-		margin-left: 6px;
+	.reqlist small.meta {
+		display: block;
+		min-width: 0;
 		color: #64748b;
 		font-size: 11px;
+		line-height: 1.35;
+		overflow-wrap: anywhere;
+	}
+	.reqlist small.meta code {
+		font-size: 10.5px;
+		overflow-wrap: anywhere;
+	}
+	.req-more {
+		margin: 2px 5px 4px;
+		font-size: 11.5px;
+		color: #475569;
+	}
+	.req-more summary {
+		cursor: pointer;
+		color: #92400e;
+		font-size: 11px;
+		touch-action: manipulation;
+	}
+	.req-more p {
+		margin: 3px 0 0;
+		line-height: 1.4;
+		overflow-wrap: break-word;
+	}
+	.met {
+		margin-left: auto;
+		color: #64748b;
+		font-size: 11px;
+		font-weight: 600;
+		white-space: nowrap;
 	}
 	.rid {
-		flex: none;
-		min-width: 26px;
+		font-size: 11.5px;
 		font-weight: 700;
 		color: #92400e;
+		overflow-wrap: anywhere;
+		line-height: 1.3;
 	}
 	.tag {
 		display: inline-block;
-		margin-left: 6px;
 		padding: 0 5px;
 		border: 1px solid #b45309;
 		border-radius: 2px;
 		color: #b45309;
-		font-size: 10px;
+		font-size: 9.5px;
 		font-style: normal;
 		font-weight: 700;
+		letter-spacing: 0.04em;
 		text-transform: uppercase;
+		line-height: 1.45;
 		background: #fffbeb;
+		white-space: nowrap;
 	}
 	.sid {
 		font-weight: 700;
@@ -917,6 +1052,9 @@
 	.dot.on {
 		background: #2563eb;
 	}
+	.dot.has-comments {
+		box-shadow: 0 0 0 2px #f59e0b;
+	}
 	.list-toggle {
 		margin-top: 12px;
 		border: 0;
@@ -930,13 +1068,30 @@
 		margin: 6px 0 0;
 	}
 	.steps button {
-		display: block;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
 		width: 100%;
 		text-align: left;
 		border: 0;
 		background: none;
 		padding: 3px 6px;
 		color: #334155;
+	}
+	.step-label {
+		min-width: 0;
+	}
+	.step-cmt-badge {
+		flex: none;
+		padding: 0 5px;
+		border-radius: 999px;
+		background: #fef3c7;
+		border: 1px solid #f59e0b;
+		color: #92400e;
+		font-size: 10.5px;
+		font-weight: 700;
+		white-space: nowrap;
 	}
 	.steps button.on {
 		background: #dbeafe;
@@ -949,7 +1104,7 @@
 		color: #94a3b8;
 	}
 	.tag.durable {
-		border-color: #1d4ed8;
+		border-color: #93c5fd;
 		color: #1d4ed8;
 		background: #eff6ff;
 	}

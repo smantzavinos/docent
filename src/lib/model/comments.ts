@@ -172,7 +172,31 @@ export function resolveCommentTarget(model: Model, target: CommentTarget): Resol
 		}
 		case 'tour': {
 			const t = (model.tours ?? []).find((x) => x.id === id);
-			if (!t) return { exists: false, kind, label: `tour ${id}` };
+			if (!t) {
+				if (id === 'plan' && model.plan?.steps?.length) {
+					if (!subId) return { exists: true, kind, label: 'Implementation plan', tab: 'view', tourId: 'plan' };
+					if (subId === 'overview') {
+						return { exists: true, kind, label: 'Implementation plan · Plan overview', tab: 'view', tourId: 'plan', tourStepId: 'overview' };
+					}
+					if (subId === 'ship') {
+						return { exists: true, kind, label: 'Implementation plan · Ship & verify', tab: 'view', tourId: 'plan', tourStepId: 'ship' };
+					}
+					const ps = model.plan.steps.find((s) => s.id === subId);
+					if (ps) {
+						return {
+							exists: true,
+							kind,
+							label: `Implementation plan · ${ps.id}: ${ps.title}`,
+							summary: ps.summary,
+							tab: 'view',
+							tourId: 'plan',
+							tourStepId: ps.id
+						};
+					}
+					return { exists: false, kind, label: `Implementation plan · ${subId}` };
+				}
+				return { exists: false, kind, label: `tour ${id}` };
+			}
 			if (!subId) return { exists: true, kind, label: t.title, tab: 'view', tourId: t.id };
 			if (subId === 'requirements' && model.requirements?.length) {
 				return { exists: true, kind, label: `${t.title} · Requirements`, tab: 'view', tourId: t.id, tourStepId: subId };
@@ -305,6 +329,12 @@ export function addComment(
 	return { comments: list, created };
 }
 
+export function editComment(comments: Comment[] | undefined, id: string, body: string): Comment[] {
+	const trimmed = body.trim();
+	if (!trimmed) return [...(comments ?? [])];
+	return (comments ?? []).map((c) => (c.id === id ? { ...c, body: trimmed } : c));
+}
+
 export function replyToComment(
 	comments: Comment[] | undefined,
 	id: string,
@@ -351,6 +381,146 @@ export function reopenComment(comments: Comment[] | undefined, id: string): Comm
 
 export function deleteComment(comments: Comment[] | undefined, id: string): Comment[] {
 	return (comments ?? []).filter((c) => c.id !== id);
+}
+
+export type CommentOp =
+	| { type: 'add'; localId?: string; target: CommentTarget; targetLabel?: string; body: string; author?: string; now?: string }
+	| { type: 'edit'; id: string; body: string }
+	| { type: 'reply'; id: string; body: string; author?: string; now?: string }
+	| { type: 'resolve'; id: string; resolution?: string; by?: string; now?: string }
+	| { type: 'reopen'; id: string }
+	| { type: 'delete'; id: string };
+
+export function isCommentOp(value: unknown): value is CommentOp {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+	const v = value as Record<string, unknown>;
+	switch (v.type) {
+		case 'add': {
+			if (typeof v.body !== 'string' || !v.body.trim()) return false;
+			if (!v.target || typeof v.target !== 'object' || Array.isArray(v.target)) return false;
+			const t = v.target as Record<string, unknown>;
+			if (typeof t.kind !== 'string' || !(COMMENT_TARGET_KINDS as readonly string[]).includes(t.kind)) return false;
+			if (t.id !== undefined && typeof t.id !== 'string') return false;
+			if (t.subId !== undefined && typeof t.subId !== 'string') return false;
+			if (v.localId !== undefined && typeof v.localId !== 'string') return false;
+			if (v.targetLabel !== undefined && typeof v.targetLabel !== 'string') return false;
+			if (v.author !== undefined && typeof v.author !== 'string') return false;
+			if (v.now !== undefined && typeof v.now !== 'string') return false;
+			return true;
+		}
+		case 'edit':
+			return typeof v.id === 'string' && v.id.length > 0 && typeof v.body === 'string' && v.body.trim().length > 0;
+		case 'reply':
+			return (
+				typeof v.id === 'string' &&
+				v.id.length > 0 &&
+				typeof v.body === 'string' &&
+				v.body.trim().length > 0 &&
+				(v.author === undefined || typeof v.author === 'string') &&
+				(v.now === undefined || typeof v.now === 'string')
+			);
+		case 'resolve':
+			return (
+				typeof v.id === 'string' &&
+				v.id.length > 0 &&
+				(v.resolution === undefined || typeof v.resolution === 'string') &&
+				(v.by === undefined || typeof v.by === 'string') &&
+				(v.now === undefined || typeof v.now === 'string')
+			);
+		case 'reopen':
+		case 'delete':
+			return typeof v.id === 'string' && v.id.length > 0;
+		default:
+			return false;
+	}
+}
+
+export function applyCommentOp(
+	comments: Comment[] | undefined,
+	op: CommentOp
+): { comments: Comment[]; createdId?: string } {
+	switch (op.type) {
+		case 'add': {
+			const { comments: next, created } = addComment(comments, {
+				target: op.target,
+				targetLabel: op.targetLabel,
+				body: op.body,
+				author: op.author,
+				now: op.now
+			});
+			return { comments: next, createdId: created.id };
+		}
+		case 'edit':
+			return { comments: editComment(comments, op.id, op.body) };
+		case 'reply':
+			return { comments: replyToComment(comments, op.id, { body: op.body, author: op.author, now: op.now }) };
+		case 'resolve':
+			return { comments: resolveComment(comments, op.id, { resolution: op.resolution, by: op.by, now: op.now }) };
+		case 'reopen':
+			return { comments: reopenComment(comments, op.id) };
+		case 'delete':
+			return { comments: deleteComment(comments, op.id) };
+	}
+}
+
+export function remapCommentOpIds(ops: CommentOp[], idMap: Record<string, string>): CommentOp[] {
+	if (!Object.keys(idMap).length) return ops;
+	return ops.map((op) => {
+		if (op.type === 'add') return op;
+		const mapped = idMap[op.id];
+		return mapped && mapped !== op.id ? { ...op, id: mapped } : op;
+	});
+}
+
+/**
+ * Apply an ordered batch of comment operations against the latest comments array.
+ * If an `add` op carried an optimistic `localId` and receives a different server id
+ * (because another tab wrote a comment first), subsequent ops referencing `localId`
+ * are transparently remapped to the new server id.
+ */
+export function applyCommentOps(
+	comments: Comment[] | undefined,
+	ops: CommentOp[]
+): { comments: Comment[]; idMap: Record<string, string> } {
+	let list = [...(comments ?? [])];
+	const idMap: Record<string, string> = {};
+	for (const rawOp of ops) {
+		const op: CommentOp =
+			rawOp.type !== 'add' && idMap[rawOp.id] ? { ...rawOp, id: idMap[rawOp.id] } : rawOp;
+		const res = applyCommentOp(list, op);
+		list = res.comments;
+		if (op.type === 'add' && op.localId && res.createdId && op.localId !== res.createdId) {
+			idMap[op.localId] = res.createdId;
+		}
+	}
+	return { comments: list, idMap };
+}
+
+/**
+ * Append a comment op to an offline/pending queue. Ops before `lockedPrefix` are already
+ * in flight to the server and are never mutated; editable/deletable pending `add` ops after
+ * `lockedPrefix` are folded cleanly so deleting an unsaved comment leaves nothing queued.
+ */
+export function enqueueCommentOp(queue: CommentOp[], op: CommentOp, lockedPrefix = 0): CommentOp[] {
+	const locked = queue.slice(0, lockedPrefix);
+	const tail = queue.slice(lockedPrefix);
+	if (op.type === 'edit') {
+		const idx = tail.findIndex((q) => q.type === 'add' && q.localId === op.id);
+		if (idx >= 0) {
+			const target = tail[idx] as Extract<CommentOp, { type: 'add' }>;
+			const nextTail = [...tail];
+			nextTail[idx] = { ...target, body: op.body.trim() };
+			return [...locked, ...nextTail];
+		}
+	}
+	if (op.type === 'delete') {
+		const hasPendingAdd = tail.some((q) => q.type === 'add' && q.localId === op.id);
+		if (hasPendingAdd) {
+			const nextTail = tail.filter((q) => (q.type === 'add' ? q.localId !== op.id : q.id !== op.id));
+			return [...locked, ...nextTail];
+		}
+	}
+	return [...locked, ...tail, op];
 }
 
 /** Format comments with resolved target context as clean Markdown (for CLI review or pasting to an AI). */

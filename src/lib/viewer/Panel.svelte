@@ -14,6 +14,7 @@
 		isReqOn,
 		ontogglereq,
 		onaddcomment,
+		oneditcomment,
 		onreplycomment,
 		onresolvecomment,
 		onreopencomment,
@@ -27,6 +28,7 @@
 		isReqOn?: (id: string) => boolean;
 		ontogglereq?: (id: string) => void;
 		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		oneditcomment?: (id: string, body: string) => void;
 		onreplycomment?: (id: string, body: string, author?: string) => void;
 		onresolvecomment?: (id: string, resolution?: string) => void;
 		onreopencomment?: (id: string) => void;
@@ -253,6 +255,7 @@
 			targetLabel={commentTargetLabel}
 			{comments}
 			onadd={onaddcomment!}
+			onedit={oneditcomment}
 			onreply={onreplycomment!}
 			onresolve={onresolvecomment!}
 			onreopen={onreopencomment!}

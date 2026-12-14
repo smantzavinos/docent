@@ -14,8 +14,11 @@
 		liveWriteBack = false,
 		saveState = 'idle',
 		saveError = '',
+		pendingCount = 0,
+		onretry,
 		onnavigate,
 		onadd,
+		onedit,
 		onreply,
 		onresolve,
 		onreopen,
@@ -28,8 +31,11 @@
 		liveWriteBack?: boolean;
 		saveState?: 'idle' | 'saving' | 'saved' | 'error';
 		saveError?: string;
+		pendingCount?: number;
+		onretry?: () => void;
 		onnavigate: (target: CommentTarget) => void;
 		onadd: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
+		onedit?: (id: string, body: string) => void;
 		onreply: (id: string, body: string, author?: string) => void;
 		onresolve: (id: string, resolution?: string) => void;
 		onreopen: (id: string) => void;
@@ -42,6 +48,8 @@
 	let composerOpen = $state(false);
 	let newBody = $state('');
 	let copied = $state(false);
+	let editingId: string | undefined = $state();
+	let editText = $state('');
 	let replyingTo: string | undefined = $state();
 	let replyText = $state('');
 	let resolvingId: string | undefined = $state();
@@ -70,6 +78,26 @@
 		filterStatus = 'open';
 	}
 
+	function startEdit(c: Comment) {
+		editingId = c.id;
+		editText = c.body;
+		replyingTo = undefined;
+		resolvingId = undefined;
+	}
+
+	function cancelEdit() {
+		editingId = undefined;
+		editText = '';
+	}
+
+	function submitEdit(id: string) {
+		const trimmed = editText.trim();
+		if (!trimmed || !onedit) return;
+		onedit(id, trimmed);
+		editingId = undefined;
+		editText = '';
+	}
+
 	function submitReply(id: string) {
 		const trimmed = replyText.trim();
 		if (!trimmed) return;
@@ -93,8 +121,16 @@
 				{#if liveWriteBack}
 					{#if saveState === 'saving'}
 						Saving to model JSON…
-					{:else if saveState === 'error'}
-						<span class="err">Save failed: {saveError}</span>
+					{:else if saveState === 'error' || pendingCount > 0}
+						<span class="err">
+							{pendingCount > 0
+								? `${pendingCount} unsaved change${pendingCount === 1 ? '' : 's'} backed up locally`
+								: 'Save failed'}
+							{#if saveError}: {saveError}{/if}
+						</span>
+						{#if onretry}
+							<button class="retry-btn" onclick={onretry}>Retry save</button>
+						{/if}
 					{:else}
 						Auto-saves to <code>model.docent.json</code>
 					{/if}
@@ -150,7 +186,7 @@
 		{#if !visible.length}
 			<p class="empty">
 				{#if filterStatus === 'open'}
-					No open comments. Click any element, connector, requirement, sequence step, or plan item to add one.
+					No open comments. Click any element, connector, requirement, tour step, sequence step, or plan item to add one.
 				{:else}
 					No {filterStatus === 'resolved' ? 'resolved ' : ''}comments yet.
 				{/if}
@@ -168,7 +204,31 @@
 							{#if !res.exists}<span class="orphan">deleted</span>{/if}
 						</button>
 					</div>
-					<p class="body">{c.body}</p>
+					{#if editingId === c.id}
+						<div class="inline-form">
+							<textarea
+								rows="3"
+								aria-label="Edit comment"
+								bind:value={editText}
+								onkeydown={(e) => {
+									if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+										e.preventDefault();
+										submitEdit(c.id);
+									} else if (e.key === 'Escape') {
+										e.preventDefault();
+										e.stopPropagation();
+										cancelEdit();
+									}
+								}}
+							></textarea>
+							<div class="actions">
+								<button class="primary" onclick={() => submitEdit(c.id)} disabled={!editText.trim()}>Save</button>
+								<button onclick={cancelEdit}>Cancel</button>
+							</div>
+						</div>
+					{:else}
+						<p class="body">{c.body}</p>
+					{/if}
 					{#if c.replies?.length}
 						<ul class="replies">
 							{#each c.replies as r, i (i)}
@@ -180,9 +240,21 @@
 						<p class="resolution"><strong>Resolution:</strong> {c.resolution}</p>
 					{/if}
 
-					{#if replyingTo === c.id}
+					{#if editingId === c.id}
+						<!-- Edit controls rendered inline above -->
+					{:else if replyingTo === c.id}
 						<div class="inline-form">
-							<textarea rows="2" placeholder="Write a reply…" bind:value={replyText}></textarea>
+							<textarea
+								rows="2"
+								placeholder="Write a reply…"
+								bind:value={replyText}
+								onkeydown={(e) => {
+									if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+										e.preventDefault();
+										submitReply(c.id);
+									}
+								}}
+							></textarea>
 							<div class="actions">
 								<button class="primary" onclick={() => submitReply(c.id)} disabled={!replyText.trim()}>Reply</button>
 								<button onclick={() => { replyingTo = undefined; replyText = ''; }}>Cancel</button>
@@ -190,7 +262,17 @@
 						</div>
 					{:else if resolvingId === c.id}
 						<div class="inline-form">
-							<input type="text" placeholder="Resolution note (optional)…" bind:value={resolutionText} />
+							<input
+								type="text"
+								placeholder="Resolution note (optional)…"
+								bind:value={resolutionText}
+								onkeydown={(e) => {
+									if (e.key === 'Enter') {
+										e.preventDefault();
+										submitResolve(c.id);
+									}
+								}}
+							/>
 							<div class="actions">
 								<button class="primary" onclick={() => submitResolve(c.id)}>Mark resolved</button>
 								<button onclick={() => { resolvingId = undefined; resolutionText = ''; }}>Cancel</button>
@@ -198,9 +280,12 @@
 						</div>
 					{:else}
 						<div class="actions">
+							{#if onedit}
+								<button onclick={() => startEdit(c)}>Edit</button>
+							{/if}
 							{#if c.status === 'open'}
-								<button onclick={() => { replyingTo = c.id; resolvingId = undefined; replyText = ''; }}>Reply</button>
-								<button onclick={() => { resolvingId = c.id; replyingTo = undefined; resolutionText = ''; }}>Resolve</button>
+								<button onclick={() => { replyingTo = c.id; resolvingId = undefined; editingId = undefined; replyText = ''; }}>Reply</button>
+								<button onclick={() => { resolvingId = c.id; replyingTo = undefined; editingId = undefined; resolutionText = ''; }}>Resolve</button>
 							{:else}
 								<button onclick={() => onreopen(c.id)}>Reopen</button>
 							{/if}
@@ -242,6 +327,20 @@
 	.err {
 		color: #b91c1c;
 		font-weight: 600;
+	}
+	.retry-btn {
+		margin-left: 6px;
+		font: inherit;
+		font-size: 11px;
+		padding: 1px 6px;
+		border: 1px solid #b91c1c;
+		border-radius: 3px;
+		background: #fef2f2;
+		color: #991b1b;
+		cursor: pointer;
+	}
+	.retry-btn:hover {
+		background: #fee2e2;
 	}
 	.close {
 		border: 0;

@@ -296,6 +296,9 @@ describe('docent comments & requirements CLI', () => {
 		expect(md).toContain('## c1 · `element:svc` — Service');
 		expect(md).toContain('Should this be idempotent?');
 
+		expect(docent(['comments', 'edit', modelPath, 'c1', '--body', 'Should this endpoint be idempotent?'])).toContain('edited comment c1');
+		expect(docent(['comments', modelPath])).toContain('Should this endpoint be idempotent?');
+
 		const jsonReport = JSON.parse(docent(['comments', modelPath, '--json']));
 		expect(jsonReport.open).toBe(1);
 		expect(jsonReport.comments[0].resolvedTarget.label).toBe('Service');
