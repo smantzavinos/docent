@@ -420,6 +420,8 @@ export interface View {
 	/** Relationship ids hidden in this view (the model keeps them). */
 	omitRelationships?: string[];
 	direction?: Direction;
+	/** Rows (columns when left-to-right) in reading order: element ids that line up, each tier after the one before. Siblings only constrain each other. */
+	tiers?: string[][];
 	/** Field rendering for data elements in this view. Default "all". */
 	fields?: 'all' | 'changed' | 'none';
 }

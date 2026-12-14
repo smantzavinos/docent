@@ -37,6 +37,8 @@ export interface LayoutNodeInput {
 	/** Minimum size of a compound node (to fit its header). */
 	minWidth?: number;
 	ports?: LayoutPort[];
+	/** Siblings with the same tier line up; a lower tier comes first in the layout direction. Omit to place freely. */
+	tier?: number;
 	/** Manual position relative to the parent (future: sidecar layout). */
 	fixed?: Point;
 }

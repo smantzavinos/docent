@@ -133,6 +133,7 @@ export const modelSchema = {
 					exclude: { type: 'array', items: id },
 					omitRelationships: { type: 'array', items: id },
 					direction,
+					tiers: { type: 'array', items: { type: 'array', minItems: 1, items: id } },
 					fields: { enum: ['all', 'changed', 'none'] }
 				}
 			}

@@ -3,13 +3,63 @@ import type { ELK as ElkInstance, ELKConstructorArguments, ElkExtendedEdge, ElkN
 
 // elkjs is CommonJS; depending on the loader the constructor is the module or its `default`.
 const ELK = ((ElkModule as unknown as { default?: unknown }).default ?? ElkModule) as unknown as new (args?: ELKConstructorArguments) => ElkInstance;
-import type { EdgeGeometry, LayoutEngine, LayoutInput, LayoutResult, Rect } from './types.js';
+import type { EdgeGeometry, LayoutEdgeInput, LayoutEngine, LayoutInput, LayoutNodeInput, LayoutResult, Rect } from './types.js';
 
 const DIRECTION = { right: 'RIGHT', down: 'DOWN', left: 'LEFT', up: 'UP' } as const;
 
 export interface ElkEngineOptions {
 	/** Extra ELK layout options merged into the root (advanced tuning). */
 	rootOptions?: LayoutOptions;
+}
+
+/** The side on which cards of a tier start, so that cards of different size share an edge. */
+const TIER_ALIGNMENT = { right: 'LEFT', down: 'TOP', left: 'RIGHT', up: 'BOTTOM' } as const;
+const TIER_EDGE = '__tier:';
+
+/** Ids of edges that run from a later tier to an earlier one (their ends may be nested inside the tiered siblings). */
+function againstTiers(nodes: LayoutNodeInput[], edges: LayoutEdgeInput[]): Set<string> {
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const path = (id: string): LayoutNodeInput[] => {
+		const n = byId.get(id);
+		return n ? [...(n.parent ? path(n.parent) : []), n] : [];
+	};
+	const against = (e: LayoutEdgeInput) => {
+		const a = path(e.source);
+		const b = path(e.target);
+		const i = a.findIndex((n, k) => n !== b[k]);
+		const from = a[i]?.tier;
+		const to = b[i]?.tier;
+		return from !== undefined && to !== undefined && from > to;
+	};
+	return new Set(edges.filter(against).map((e) => e.id));
+}
+
+/**
+ * Invisible edges from every node of a tier to every node of the next, per parent. ELK's own
+ * partitioning does this only for a flat graph: with INCLUDE_CHILDREN it does not hold inside a frame.
+ */
+function tierEdges(nodes: LayoutNodeInput[]): ElkExtendedEdge[] {
+	const byParent = new Map<string | undefined, Map<number, string[]>>();
+	for (const n of nodes) {
+		if (n.tier === undefined) continue;
+		const tiers = byParent.get(n.parent) ?? new Map<number, string[]>();
+		byParent.set(n.parent, tiers.set(n.tier, [...(tiers.get(n.tier) ?? []), n.id]));
+	}
+	const out: ElkExtendedEdge[] = [];
+	for (const tiers of byParent.values()) {
+		const rows = [...tiers.entries()].sort(([a], [b]) => a - b).map(([, ids]) => ids);
+		for (let i = 1; i < rows.length; i++)
+			for (const a of rows[i - 1])
+				for (const b of rows[i])
+					out.push({
+						id: `${TIER_EDGE}${a}:${b}`,
+						sources: [a],
+						targets: [b],
+						// Keep the order when ELK breaks cycles, and keep the rows tight so that they line up.
+						layoutOptions: { 'elk.layered.priority.direction': '100', 'elk.layered.priority.shortness': '100' }
+					});
+	}
+	return out;
 }
 
 /** Layered, hierarchical (compound) layout with orthogonal routing via elkjs. */
@@ -21,6 +71,8 @@ export class ElkLayoutEngine implements LayoutEngine {
 	async layout(input: LayoutInput): Promise<LayoutResult> {
 		const warnings: string[] = [];
 		const spacing = { node: 40, layer: 64, edge: 14, ...input.spacing };
+		// Laid out the other way round, then turned back, so that they do not loop around the diagram.
+		const reversed = againstTiers(input.nodes, input.edges);
 		const byId = new Map<string, ElkNode>();
 		const roots: ElkNode[] = [];
 		const hasChildren = new Set(input.nodes.filter((n) => n.parent).map((n) => n.parent!));
@@ -59,6 +111,7 @@ export class ElkLayoutEngine implements LayoutEngine {
 					layoutOptions: { 'elk.port.side': p.side.toUpperCase() }
 				}));
 			}
+			if (n.tier !== undefined) node.layoutOptions!['elk.alignment'] = TIER_ALIGNMENT[input.direction];
 			byId.set(n.id, node);
 		}
 		for (const n of input.nodes) {
@@ -68,13 +121,18 @@ export class ElkLayoutEngine implements LayoutEngine {
 			(parent ? parent.children! : roots).push(node);
 		}
 
-		const edges: ElkExtendedEdge[] = input.edges.map((e) => ({
-			id: e.id,
-			sources: [e.sourcePort ?? e.source],
-			targets: [e.targetPort ?? e.target],
-			labels: e.label ? [{ id: `${e.id}__label`, text: ' ', width: e.label.width, height: e.label.height, layoutOptions: { 'elk.edgeLabels.inline': 'true' } }] : [],
-			layoutOptions: e.priority ? { 'elk.layered.priority.shortness': String(e.priority), 'elk.layered.priority.straightness': String(e.priority) } : undefined
-		}));
+		const edges: ElkExtendedEdge[] = input.edges.map((e) => {
+			const source = e.sourcePort ?? e.source;
+			const target = e.targetPort ?? e.target;
+			return {
+				id: e.id,
+				sources: [reversed.has(e.id) ? target : source],
+				targets: [reversed.has(e.id) ? source : target],
+				labels: e.label ? [{ id: `${e.id}__label`, text: ' ', width: e.label.width, height: e.label.height, layoutOptions: { 'elk.edgeLabels.inline': 'true' } }] : [],
+				layoutOptions: e.priority ? { 'elk.layered.priority.shortness': String(e.priority), 'elk.layered.priority.straightness': String(e.priority) } : undefined
+			};
+		});
+		edges.push(...tierEdges(input.nodes));
 
 		const graph: ElkNode = {
 			id: '__root',
@@ -119,8 +177,9 @@ export class ElkLayoutEngine implements LayoutEngine {
 		const collect = (n: ElkNode) => {
 			for (const e of (n.edges ?? []) as ElkExtendedEdge[]) {
 				const s = e.sections?.[0];
-				if (!s) continue;
+				if (!s || e.id.startsWith(TIER_EDGE)) continue;
 				const points = [s.startPoint, ...(s.bendPoints ?? []), s.endPoint].map((p) => ({ x: p.x, y: p.y }));
+				if (reversed.has(e.id)) points.reverse();
 				const l = e.labels?.[0];
 				edgeGeo.set(e.id, {
 					points,

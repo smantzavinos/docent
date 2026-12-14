@@ -103,6 +103,8 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		if (l) labels.set(r.id, l);
 	}
 
+	const tiers = new Map((scene.view.tiers ?? []).flatMap((ids, i) => ids.map((id) => [id, i] as const)));
+
 	// ---- layout ------------------------------------------------------------------
 	const run = async (direction: Dir, extraLayer = 0): Promise<LayoutResult> => {
 		const ports = new Map<string, LayoutPort[]>();
@@ -126,15 +128,15 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		for (const id of scene.order) {
 			const n = scene.nodes.get(id)!;
 			const f = frames.get(id);
-			if (f) nodeInputs.push({ id, parent: n.parent, width: f.minWidth, height: 0, minWidth: f.minWidth, padding: { top: f.headerHeight + 12, left: 20, right: 20, bottom: 20 } });
+			if (f) nodeInputs.push({ id, parent: n.parent, tier: tiers.get(id), width: f.minWidth, height: 0, minWidth: f.minWidth, padding: { top: f.headerHeight + 12, left: 20, right: 20, bottom: 20 } });
 			else {
 				const m = leaf.get(id)!;
-				nodeInputs.push({ id, parent: n.parent, width: m.width, height: m.height, ports: ports.get(id) });
+				nodeInputs.push({ id, parent: n.parent, tier: tiers.get(id), width: m.width, height: m.height, ports: ports.get(id) });
 			}
 		}
 		for (const a of scene.absences) {
 			const m = leaf.get(a.id)!;
-			nodeInputs.push({ id: a.id, parent: a.parent, width: m.width, height: m.height });
+			nodeInputs.push({ id: a.id, parent: a.parent, tier: tiers.get(a.id), width: m.width, height: m.height });
 		}
 		// Labels are placed after routing (see labels.ts); layer spacing leaves room for them.
 		const maxLabelH = Math.max(0, ...[...labels.values()].map((l) => l.height));

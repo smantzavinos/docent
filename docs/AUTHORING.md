@@ -192,6 +192,7 @@ A contract is `{ "id": "listContract", "title": "notes.list", "change": "new", "
 - **`focus`** lists what the reviewer must check first. It is drawn as a card at the top.
 - **`include`** and **`exclude`** take element ids and mean their whole subtrees. With neither, the view shows everything its kind allows.
 - **`omitRelationships`** hides repetitive connectors in this view. The model keeps them.
+- **`tiers`** lines elements up in rows, or in columns when the view runs left to right: `"tiers": [["cameraDriver", "imuDriver"], ["detect"], ["api", "publisher"]]`. Each tier comes after the one before. It orders siblings only (elements with the same parent), so one list can cover several frames. Elements you leave out are placed automatically. A tier lines up unless connectors force its members apart, for instance when one leads to another.
 
 ## Sequences
 
