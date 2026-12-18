@@ -7,7 +7,7 @@ export { resolveProfile } from './profile/resolve.js';
 export type * from './layout/types.js';
 export { ElkLayoutEngine, type ElkEngineOptions } from './layout/elk.js';
 export { renderView, type RenderOptions, type RenderResult } from './render/page.js';
-export { buildScene, type Scene } from './render/scene.js';
+export { buildScene, type Scene, type SceneNode, type SceneOptions, type EdgeBundle, type CollapsedSummary, type SceneChangeStyle } from './render/scene.js';
 export { measure, wrap, truncate, FONT_FAMILY } from './text/measure.js';
 export { ICON_NAMES } from './render/icons.js';
 export { check, type CheckResult } from './api.js';
@@ -133,6 +133,8 @@ export {
 	resolveMessage,
 	resolveParticipants,
 	sequenceTargetView,
+	collapsibleSequenceContainers,
+	resolveSequenceCollapsed,
 	isSequenceBlock,
 	isSequenceMessage,
 	isSequenceNote,
@@ -140,6 +142,16 @@ export {
 	type ResolvedMessage,
 	type SequenceDiagnostic
 } from './model/sequences.js';
+export {
+	elementAncestors,
+	visibleAncestor,
+	collapsibleContainers,
+	resolveCollapseSpec,
+	resolveViewCollapsed,
+	resolveTourStepCollapsed,
+	containerDescendants,
+	sameIdSet
+} from './model/collapse.js';
 export {
 	buildSequenceDiagram,
 	renderSequence,
@@ -149,6 +161,8 @@ export {
 	type SequenceBranchPath,
 	type SequenceDiagram,
 	type SequenceGroupBand,
+	type SequenceInternalStep,
+	type SequenceInternalSummary,
 	type SequencePageResult,
 	type SequenceParticipant,
 	type SequenceRenderOptions,

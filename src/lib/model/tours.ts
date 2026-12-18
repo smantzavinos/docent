@@ -1,5 +1,6 @@
 import type { Element, Model, Profile, Scenario, Tour, TourPathEntry, TourStep, View } from './types.js';
 import { viewMembers, viewRelationships } from './view.js';
+import { collapsibleContainers } from './collapse.js';
 import { PLAN_TOUR_ID, planOverviewMarkdown, planShipMarkdown, planStepMarkdown } from './plan-tour.js';
 import { REQUIREMENTS_STEP_ID, requirementsMarkdown, stepRequirements, unaddressedRequirements } from './requirements.js';
 
@@ -324,6 +325,14 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 			};
 			for (const id of s.focus ?? []) checkItem(id, 'focus');
 			if (s.select) checkItem(s.select, 'select');
+			const stepCollapsible = collapsibleContainers(model, profile, vi.view, vi.members);
+			const checkStepCollapse = (ref: string, field: 'collapsed' | 'expanded') => {
+				if (!elements.has(ref)) err('unknown-ref', `${field} "${ref}" does not exist`, at);
+				else if (!vi.members.has(ref)) err('tour-not-in-view', `${field} "${ref}" is not shown in view "${s.view}"`, at);
+				else if (!stepCollapsible.has(ref)) warn('collapse-not-collapsible', `${field} "${ref}" has no child elements in view "${s.view}"`, at);
+			};
+			if (Array.isArray(s.collapsed)) for (const ref of s.collapsed) checkStepCollapse(ref, 'collapsed');
+			for (const ref of s.expanded ?? []) checkStepCollapse(ref, 'expanded');
 			for (const id of s.notes ?? []) {
 				if (!notes.has(id)) err('unknown-ref', `note "${id}" does not exist (give the note an id)`, at);
 				else if (!vi.notes.has(id)) err('tour-not-in-view', `note "${id}" is not shown in view "${s.view}"`, at);

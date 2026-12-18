@@ -192,6 +192,7 @@ A contract is `{ "id": "listContract", "title": "notes.list", "change": "new", "
 - **`focus`** lists what the reviewer must check first. It is drawn as a card at the top.
 - **`include`** and **`exclude`** take element ids and mean their whole subtrees. With neither, the view shows everything its kind allows.
 - **`omitRelationships`** hides repetitive connectors in this view. The model keeps them.
+- **`collapsed`** and **`expanded`** set the initial container collapse state for progressive disclosure (`"collapsed": "all"` or `["api", "db"]`, with optional `"expanded": ["web"]` when collapsing all). Collapsed containers render as compact cards (`▸ N`) with rolled-up change badges, risk chips, and callouts; internal connectors hide while cross-boundary connectors lift to the nearest visible ancestor and bundle parallel lifted edges without losing runtime vs. data enforcement channels or removed/dropped distinctions. Untouched direct connectors never bundle. Both static renders (`docent render`, `docent tour`) and the interactive viewer (`docent view`, `docent export`) honour these defaults; in the viewer, reviewers can toggle any container (`▸`/`▾`, double-click, or **Collapse all** / **Expand all** / **Reset**).
 
 ## Sequences
 
@@ -225,6 +226,7 @@ A sequence documents how data flows between containers and components over time.
 - **`data`** holds a compact payload summary rendered on the arrow and in the C4 animation HUD.
 - **Blocks** support `alt` (with `branches[]`), `opt`, `loop`, and `par` (with `branches[]`), plus inline `{ "type": "note", "on": "...", "kind": "risk", "text": "..." }`.
 - **Participants** are inferred from steps in order of appearance unless explicitly listed in `participants`. Contiguous lifelines sharing a `parent` are automatically grouped under that container.
+- **`collapsed`** and **`expanded`** collapse container groups into single container lifelines (`▸ N`) — e.g. `"collapsed": "all"` or `["worker"]` with optional `"expanded": ["browser"]`. Consecutive internal messages inside a collapsed container coalesce into a compact `··· N internal steps ···` summary pill, and cross-boundary messages re-route onto the container lifeline while preserving their canonical `from`/`to` endpoints in the side panel and appendix. Interactive toggles (`▸`/`▾`, double-click, and **Collapse all** / **Expand all** / **Reset**) work in the viewer.
 
 ## The review tour
 
@@ -237,8 +239,12 @@ A tour is an ordered list of steps. Each step is a view plus what is lit, with a
 | `path` | Ordered connector ids, numbered on the drawing |
 | `notes` | Note ids to show |
 | `highlight` | Lights by `change`, `patterns`, `enforcement`, `proposed` or `bespoke`. For overview steps |
+| `collapsed` | Overrides the view's default collapsed containers for this step (`"all"` or container id list) |
+| `expanded` | Container ids to keep expanded in this step (useful alongside `"collapsed": "all"`) |
 | `scenarios` | Ids of the scenarios this step walks. They are shown under the narration |
 | `requirements` | Ids of the requirements this step shows being met. They are shown under the narration |
+
+**Progressive disclosure in tours.** A tour can start zoomed out (`"collapsed": "all"`) and expand containers step by step. Ancestors of elements, connector endpoints, or note targets referenced in a step's `focus`, `select`, `path`, or `notes` expand automatically so referenced items stay visible — unless you pin a container explicitly in an array `"collapsed": ["api"]`. `tour-coverage` always validates underlying model elements and relationships regardless of collapse state.
 
 **Coverage.** Every new, modified or removed element, every element with a proposed pattern, every new or modified bespoke element, every risk note and every divergence must be pointed at by some step. Only these count:
 - `focus` or `select` covers that element, or that connector and its two ends. A frame's children are not covered;
@@ -272,7 +278,7 @@ Items are matched by **id**, so ids must not change between versions. An item is
 | `code` | Code references, on elements, parts and proposed patterns |
 | `plan` | Implementation plan steps, dependency order, artifacts, tests and gates |
 | `comments` | Inline review comments, replies and resolution status |
-| `presentation` | Views, tours, per-view restrictions, icons and colours |
+| `presentation` | Views, tours, container collapse defaults (`collapsed`/`expanded` on views, tour steps and sequences), per-view restrictions, icons and colours |
 | `provenance` | The model's `id` and `provenance` |
 
 - **Members are matched by name too.** A field or an index by its `id`; a tie by its `id`, or else by its pair of fields; a part by its `id`, or else by its title. Without an id, a retitled part reads as one part removed and another added.

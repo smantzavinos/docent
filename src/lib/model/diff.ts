@@ -195,7 +195,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		source: T,
 		details: T
 	},
-	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, steps: S },
+	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, collapsed: P, expanded: P, steps: S },
 	plan: { summary: T },
 	planStep: {
 		title: T,
@@ -267,7 +267,11 @@ const UNORDERED = new Set([
 	'planStep.tests',
 	'planTest.testNames',
 	'planTest.verifies',
-	'planTest.evidence'
+	'planTest.evidence',
+	'view.collapsed',
+	'view.expanded',
+	'sequence.collapsed',
+	'sequence.expanded'
 ]);
 
 /** Values a missing property stands for. */

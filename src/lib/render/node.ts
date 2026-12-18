@@ -1,4 +1,5 @@
 import type { Element, PatternDef, Profile } from '../model/types.js';
+import type { Rect } from '../layout/types.js';
 import { divergenceId } from '../model/validate.js';
 import { measure, truncate, wrap, type FontStyle } from '../text/measure.js';
 import { iconPath } from './icons.js';
@@ -151,7 +152,7 @@ export function drawChip(x: number, y: number, c: Chip, ctx: DrawCtx, onDark = f
 			break;
 		case 'proposed':
 			stroke = c.colour ?? C.ink;
-			fill = `url(#${ctx.prefix}hatch)`;
+			fill = hatchFill(ctx, c.colour ?? C.slate, 'light');
 			fg = c.colour ?? C.ink;
 			dash = '3 2';
 			weight = 700;
@@ -208,7 +209,8 @@ export function drawChip(x: number, y: number, c: Chip, ctx: DrawCtx, onDark = f
 	if (c.kind === 'proposed') {
 		// solid white behind the text keeps hatched chips legible
 		const tw = measure(c.text, T.chip, 'b');
-		parts.push(rect(x + CHIP_PAD + CHIP_ICON + 1, y + 3, tw + 4, h - 6, { fill: C.white }));
+		const textX = x + CHIP_PAD + (c.icon ? CHIP_ICON + 3 : 0);
+		parts.push(rect(textX - 2, y + 3, tw + 4, h - 6, { fill: C.white }));
 	}
 	let tx = x + CHIP_PAD;
 	if (c.kind === 'divergence') {
@@ -327,6 +329,8 @@ export interface Measured {
 	draw(x: number, y: number, ctx: DrawCtx): string;
 	/** Offsets of field rows from the node top (for ports). */
 	fieldOffsets?: Map<string, number>;
+	/** Relative bounding box of the `▸ N` expand pill on a collapsed container card. */
+	toggleRect?: Rect;
 }
 
 const BADGE_FONT = 9.5;
@@ -425,7 +429,15 @@ export function identity(n: SceneNode, scene: Scene): Identity {
 	}
 	if (e.bespoke !== undefined) return { label: BESPOKE_LABEL, icon: kindIcon, proposed: false, none: false, bespoke: true, partial: false };
 	if (e.pattern === null) return { label: 'NO PATTERN', icon: kindIcon, proposed: false, none: true, partial };
-	if (!e.pattern) return { icon: kindIcon, proposed: false, none: false, partial };
+	if (!e.pattern) {
+		return {
+			label: n.collapsed ? (kindDef?.label ?? e.kind).toUpperCase() : undefined,
+			icon: kindIcon,
+			proposed: false,
+			none: false,
+			partial
+		};
+	}
 	const colour = notation.colour.nodes === 'pattern' ? (p?.colour ?? fam?.colour) : undefined;
 	const name = (p?.label ?? e.pattern).toUpperCase();
 	return {
@@ -452,9 +464,9 @@ interface CardStyle {
 
 function cardStyle(n: SceneNode, scene: Scene): CardStyle {
 	const { profile } = scene;
-	const dropped = isDropped(n.el);
+	const dropped = isDropped(n.el) || !!n.collapsedSummary?.hasDropped;
 	// a dropped item reads as removed (dashed, struck through), in the dropped colour
-	const style = dropped ? 'removed' : changeStyle(profile, n.el.change);
+	const style = dropped ? 'removed' : (n.collapsedSummary?.rolledUpChangeStyle ?? changeStyle(profile, n.el.change));
 	const base: CardStyle = { border: C.ink, borderWidth: 1.5, fill: C.white, title: C.ink, body: C.slate, strike: false, opacity: 1 };
 	if (style === 'reused') Object.assign(base, { border: C.faint, borderWidth: 1, opacity: 0.5 });
 	else if (style === 'removed') Object.assign(base, { border: C.slate, borderWidth: 1.75, dash: '6 4', fill: C.surface, title: C.slate, body: C.muted, strike: true });
@@ -533,39 +545,86 @@ const BAND = 7;
 const ICON = 18;
 const TITLE_LH = 18;
 
-/** Measure a leaf card; returns size and a draw closure. */
+/** Measure a leaf card (or collapsed container card); returns size and a draw closure. */
 export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	const { profile, notation, view } = scene;
 	const e = n.el;
+	const summary = n.collapsed ? n.collapsedSummary : undefined;
 	const st = cardStyle(n, scene);
 	const id = identity(n, scene);
-	const dropped = isDropped(e);
-	const style = dropped ? 'removed' : changeStyle(profile, e.change);
+	const ownDropped = isDropped(e);
+	const dropped = ownDropped || !!summary?.hasDropped;
+	const ownStyle = ownDropped ? 'removed' : changeStyle(profile, e.change);
+	const style = dropped ? 'removed' : (summary?.rolledUpChangeStyle ?? ownStyle);
 	if (dropped) used.dropped = true;
 	else used.change.add(style);
 	if (n.area && notation.colour.nodes === 'area') used.areas.add(n.area);
-	const badge = dropped ? DROPPED_BADGE : changeBadge(profile, e.change);
+	const ownBadge = ownDropped ? DROPPED_BADGE : changeBadge(profile, e.change);
+	const badge =
+		ownBadge ??
+		(summary?.hasDropped
+			? DROPPED_BADGE
+			: summary && summary.rolledUpChangeStyle !== 'reused'
+				? (changeBadge(profile, summary.rolledUpChange) ?? summary.rolledUpChangeStyle.toUpperCase())
+				: undefined);
+	const badgeStyle: ChangeStyle | 'dropped' = ownDropped
+		? 'dropped'
+		: ownBadge
+			? ownStyle
+			: summary?.hasDropped
+				? 'dropped'
+				: style;
+	const collapsePillText = summary ? `▸ ${summary.hiddenCount}` : undefined;
+	const collapsePillW = collapsePillText ? Math.max(34, Math.ceil(measure(collapsePillText, 10, 'b') + 14)) : 0;
 	const pad = S.nodePad;
 	const left = BAND + pad;
 	const detailsW = hasDetails(e) ? 20 : 0;
 	if (detailsW) used.details = true;
-	const headerReserve = left + ICON + 8 + (badge ? badgeWidth(badge) + 6 : 0) + (detailsW ? detailsW + 4 : 0) + pad;
+	const rightHeaderW = (collapsePillW ? collapsePillW + 6 : 0) + (badge ? badgeWidth(badge) + 6 : 0) + (detailsW ? detailsW + 4 : 0);
+	const headerReserve = left + ICON + 8 + rightHeaderW + pad;
 
 	const chips = elementChips(n, scene, used);
+	if (summary) {
+		if (summary.hasDivergence && !divergenceId(e.divergence)) {
+			chips.push(chip({ kind: 'divergence', text: 'divergence inside', colour: profile.divergenceColour }));
+			used.divergence = true;
+		}
+		if (summary.hasProposed && !id.proposed) {
+			chips.push(chip({ kind: 'proposed', text: 'PROPOSED INSIDE' }));
+		}
+		if (summary.hasBespoke && e.bespoke === undefined) {
+			chips.push(chip({ kind: 'bespoke', text: 'bespoke inside' }));
+			used.bespoke = true;
+		}
+	}
 	const libs = libraryChips(n, scene, used);
 	const mapping = mappingText(e, scene);
 	if (mapping) used.mapping = true;
+
+	// Compact rolled-up change breakdown for collapsed containers with changed descendants
+	const rollupLine =
+		summary && summary.changeCounts.new + summary.changeCounts.modified + summary.changeCounts.removed > 0
+			? [
+					summary.changeCounts.new > 0 ? `${summary.changeCounts.new} new` : '',
+					summary.changeCounts.modified > 0 ? `${summary.changeCounts.modified} modified` : '',
+					summary.changeCounts.removed > 0 ? `${summary.changeCounts.removed} removed` : '',
+					summary.changeCounts.reused > 0 ? `${summary.changeCounts.reused} reused` : ''
+				]
+					.filter(Boolean)
+					.join(' · ')
+			: undefined;
 
 	// --- width ---
 	const titleNatural = measure(e.title, T.nodeTitle, 's');
 	let width = Math.max(S.nodeMinW, Math.min(S.nodeMaxW, titleNatural + headerReserve));
 	const longestWord = Math.max(...e.title.split(/\s+/).map((w) => measure(w, T.nodeTitle, 's')));
 	width = Math.max(width, Math.min(S.nodeMaxW + 60, longestWord + headerReserve));
-	if (id.label) width = Math.max(width, Math.min(S.nodeMaxW + 40, measure(id.label, T.patternLabel, 'b', 0.05) + left + ICON + 8 + (badge ? badgeWidth(badge) + 6 : 0) + pad + (id.partial ? 16 : 0)));
+	if (id.label) width = Math.max(width, Math.min(S.nodeMaxW + 40, measure(id.label, T.patternLabel, 'b', 0.05) + left + ICON + 8 + rightHeaderW + pad + (id.partial ? 16 : 0)));
 	const chipsNatural = chips.reduce((a, c) => a + c.width + S.chipGap, -S.chipGap) + left + pad;
 	if (chipsNatural > width) width = Math.min(S.nodeMaxW, chipsNatural);
 	for (const c of [...chips, ...libs]) width = Math.max(width, Math.min(S.nodeMaxW + 40, c.width + left + pad));
 	if (e.subtitle) width = Math.max(width, Math.min(S.nodeMaxW, measure(e.subtitle, T.nodeSubtitle, 'r') + left + pad));
+	if (rollupLine) width = Math.max(width, Math.min(S.nodeMaxW, measure(rollupLine, 10.5, 'm') + left + pad));
 	for (const part of e.parts ?? []) {
 		const pp = part.pattern ? scene.patterns.get(part.pattern) : undefined;
 		const label = part.bespoke !== undefined ? 'bespoke' : part.pattern === null ? 'no pattern' : (pp?.label ?? part.pattern ?? '');
@@ -629,16 +688,25 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	if (ties.length) y += ties.length * 17 + 2;
 	const moreY = y;
 	if (moreText) y += 16;
+	const rollupY = y;
+	if (rollupLine) y += 16;
 	const mappingY = y;
 	if (mapping) y += 18;
 	const bodyEmpty = y === headerH + 8;
 	const height = Math.ceil(bodyEmpty ? headerH : y + 6);
+	const toggleRect: Rect | undefined = collapsePillW
+		? { x: width - pad - collapsePillW, y: 9, width: collapsePillW, height: 18 }
+		: undefined;
 
 	const draw = (x0: number, y0: number, ctx: DrawCtx): string => {
 		const r = notation.corners === 'rounded' ? S.radiusRounded : S.radiusSharp;
 		const out: string[] = [];
 		const clipId = `${ctx.prefix}clip-${e.id}`;
 		out.push(el('clipPath', { id: clipId }, rect(0, 0, width, height, { rx: r })));
+		// Collapsed container: subtle stacked-card silhouette peeks beneath right/bottom edge.
+		if (summary) {
+			out.push(rect(3.5, 4, width - 1, height - 1, { rx: r, fill: C.surface, stroke: st.border, 'stroke-width': 1, 'stroke-dasharray': st.dash, opacity: 0.65 }));
+		}
 		out.push(rect(0, 0, width, height, { rx: r, fill: st.fill }));
 		// identity: header tint + left band in the pattern / area colour; hatched when proposed
 		const colour = style === 'removed' ? C.faint : id.colour;
@@ -673,7 +741,7 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 		const tx = left + ICON + 8;
 		let by = 10;
 		if (id.label) {
-			const lbl = truncate(id.label, width - tx - pad - (badge ? badgeWidth(badge) + 6 : 0) - (id.partial ? 16 : 0), T.patternLabel, 'b');
+			const lbl = truncate(id.label, width - tx - pad - rightHeaderW - (id.partial ? 16 : 0), T.patternLabel, 'b');
 			if (id.proposed || id.bespoke) {
 				const lw = measure(lbl, T.patternLabel, 'b', 0.05) + 8;
 				out.push(rect(tx - 4, by - 1, lw, 14, { fill: C.white, stroke: fg, 'stroke-width': 1, 'stroke-dasharray': '3 2', rx: 2 }));
@@ -691,11 +759,29 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 			out.push(text(tx, b, t, { size: T.nodeTitle, weight: 600, fill: st.title }));
 			if (st.strike) out.push(line(tx, b - 5, tx + measure(t, T.nodeTitle, 's') / 1.03, b - 5, { stroke: st.title, 'stroke-width': 1.4 }));
 		});
-		// badge + details tag
+		// collapse pill + badge + details tag (top-right, collapse pill outermost to align with expanded frames)
 		let bx = width - pad;
+		if (toggleRect && collapsePillText) {
+			bx -= toggleRect.width;
+			out.push(
+				rect(toggleRect.x, toggleRect.y, toggleRect.width, toggleRect.height, {
+					rx: 3,
+					fill: C.surface,
+					stroke: C.line,
+					'stroke-width': 1
+				}) +
+					text(toggleRect.x + toggleRect.width / 2, toggleRect.y + 12.5, collapsePillText, {
+						size: 10,
+						weight: 700,
+						fill: C.graphite,
+						anchor: 'middle'
+					})
+			);
+			bx -= 6;
+		}
 		if (badge) {
 			bx -= badgeWidth(badge);
-			out.push(drawBadge(bx, 9, badge, dropped ? 'dropped' : style));
+			out.push(drawBadge(bx, 9, badge, badgeStyle));
 			bx -= 6;
 		}
 		const tag = ctx.detailTags.get(e.id);
@@ -803,13 +889,14 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 			out.push(text(lx, ty2 + 12.5, truncate(lbl, width - pad - lx, 10.5, 'i'), { size: 10.5, italic: true, fill: tcol }));
 		});
 		if (moreText) out.push(text(left, moreY + 11.5, moreText, { size: 10.5, italic: true, fill: C.muted }));
+		if (rollupLine) out.push(text(left, rollupY + 11.5, truncate(rollupLine, inner, 10.5, 'm'), { size: 10.5, weight: 500, fill: C.slate }));
 		if (mapping) {
 			out.push(icon('link', left, mappingY + 2, 12, C.muted, 1.4));
 			out.push(text(left + 15, mappingY + 12, truncate(mapping, inner - 15, T.part, 'r'), { size: T.part, fill: C.muted }));
 		}
 		return g(out.join(''), { transform: translate(x0, y0), 'data-id': e.id, opacity: st.opacity < 1 ? st.opacity : undefined });
 	};
-	return { width, height, draw, fieldOffsets };
+	return { width, height, draw, fieldOffsets, toggleRect };
 }
 
 export function dashAttrs(lineStyle: string | undefined): Record<string, string | undefined> {
@@ -855,7 +942,8 @@ export function measureFrame(n: SceneNode, scene: Scene, used: Used): FrameMeasu
 	if (mapping) used.mapping = true;
 	if (hasDetails(e)) used.details = true;
 	const titleW = measure(title, T.frameTitle, 'b', 0.06);
-	const line1W = 14 + 22 + titleW + (badge ? badgeWidth(badge) + 8 : 0) + (hasDetails(e) ? 24 : 0) + 14;
+	// Reserve 26px on the right for the interactive viewer's `▾` collapse toggle.
+	const line1W = 14 + 22 + titleW + (badge ? badgeWidth(badge) + 8 : 0) + (hasDetails(e) ? 24 : 0) + 26 + 14;
 	const chipsW = allChips.reduce((a, c) => a + c.width + S.chipGap, 0);
 	const subtitleW = e.subtitle ? measure(e.subtitle, T.frameSubtitle, 'i') + 28 : 0;
 	const minWidth = Math.ceil(Math.max(line1W, subtitleW, mapping ? measure(mapping, 10.5) + 42 : 0, chipsW + 28, 160));
@@ -902,7 +990,7 @@ export function measureFrame(n: SceneNode, scene: Scene, used: Used): FrameMeasu
 		}
 		const tag = ctx.detailTags.get(e.id);
 		if (tag) out.push(detailTag(bx, 10.5, tag, false));
-		if (e.subtitle) out.push(text(36, subtitleY + 9, truncate(e.subtitle, w - 50, T.frameSubtitle, 'i'), { size: T.frameSubtitle, italic: true, fill: C.muted }));
+		if (e.subtitle) out.push(text(36, subtitleY + 9, truncate(e.subtitle, w - 64, T.frameSubtitle, 'i'), { size: T.frameSubtitle, italic: true, fill: C.muted }));
 		let cx = 36;
 		for (const c of allChips) {
 			if (cx + c.width > w - 12) break;

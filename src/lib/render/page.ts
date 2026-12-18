@@ -32,6 +32,8 @@ export interface RenderOptions {
 	 * on cards that have details (default false: the page is diagram-first).
 	 */
 	appendix?: boolean;
+	/** Override which containers are collapsed (replaces the view default when provided). */
+	collapsed?: Iterable<string>;
 	/** Geometry override hook (future pinned-layout sidecar). */
 	override?: (layout: LayoutResult) => LayoutResult;
 	/** Render one tour step: caption instead of the review focus, the step's dimming, path and selection. */
@@ -69,7 +71,14 @@ const SIDE_W = 330;
 const SIDE_GAP = 48;
 
 export async function renderView(model: Model, profile: Profile, options: RenderOptions = {}): Promise<RenderResult> {
-	const d = await buildDiagram(model, profile, { view: options.view, engine: options.engine, idPrefix: options.idPrefix, detailTags: options.appendix, override: options.override });
+	const d = await buildDiagram(model, profile, {
+		view: options.view,
+		engine: options.engine,
+		idPrefix: options.idPrefix,
+		detailTags: options.appendix,
+		collapsed: options.collapsed,
+		override: options.override
+	});
 	const { scene } = d;
 	const M = S.margin;
 	const diagramW = d.width;
@@ -237,14 +246,14 @@ export function renderAppendix(d: Diagram): string {
 			lines.push('');
 		}
 	}
-	const relDetails = d.edges.filter((e) => e.rel.details);
+	const relDetails = d.edges.flatMap((e) => (e.bundle ? e.bundle.relationships : [e.rel])).filter((r) => r.details);
 	if (relDetails.length) {
 		lines.push('## Connector details', '');
-		for (const e of relDetails) {
-			const from = scene.elementsById.get(e.from)?.title ?? e.from;
-			const to = scene.elementsById.get(e.to)?.title ?? e.to;
-			lines.push(`### ${from} → ${to}${e.rel.label ? ` (${e.rel.label})` : ''}`, '');
-			for (const t of Array.isArray(e.rel.details) ? e.rel.details : [e.rel.details!]) lines.push(`- ${t}`);
+		for (const r of relDetails) {
+			const from = scene.elementsById.get(r.from)?.title ?? r.from;
+			const to = scene.elementsById.get(r.to)?.title ?? r.to;
+			lines.push(`### ${from} → ${to}${r.label ? ` (${r.label})` : ''}`, '');
+			for (const t of Array.isArray(r.details) ? r.details : [r.details!]) lines.push(`- ${t}`);
 			lines.push('');
 		}
 	}

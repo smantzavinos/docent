@@ -12,13 +12,16 @@ import type {
 	SequenceNote
 } from '../model/types.js';
 import {
+	collapsibleSequenceContainers,
 	isSequenceBlock,
 	isSequenceMessage,
 	isSequenceNote,
 	resolveMessage,
 	resolveParticipants,
+	resolveSequenceCollapsed,
 	type ResolvedMessage
 } from '../model/sequences.js';
+import { elementAncestors, visibleAncestor } from '../model/collapse.js';
 import { divergenceId } from '../model/validate.js';
 import { FONT_FAMILY, measure, truncate, wrap } from '../text/measure.js';
 import { drawEdgeLine, edgeStyle, Markers, type EdgeStyle } from './edges.js';
@@ -58,6 +61,12 @@ export interface SequenceParticipant {
 	el: Element;
 	label: string;
 	parentId?: string;
+	/** True when this lifeline represents a collapsed container. */
+	collapsed?: boolean;
+	/** Participants hidden inside this collapsed container lifeline. */
+	hiddenParticipants?: { id: string; label: string; el: Element }[];
+	/** Hit rect of the `▸ N` toggle pill relative to `headerRect` (collapsed containers only). */
+	toggleRect?: Rect;
 	/** Lifeline center X coordinate. */
 	x: number;
 	headerRect: Rect;
@@ -75,6 +84,27 @@ export interface SequenceGroupBand {
 	parentId: string;
 	el: Element;
 	rect: Rect;
+	/** True when this group container can be collapsed. */
+	collapsible?: boolean;
+	/** Interactive `▾` collapse button bounds in diagram coordinates. */
+	toggleRect?: Rect;
+	svg: string;
+}
+
+export interface SequenceInternalStep {
+	stepIndex: number;
+	key: string;
+	message: SequenceMessage;
+	resolved: ResolvedMessage;
+	rel?: Relationship;
+}
+
+export interface SequenceInternalSummary {
+	key: string;
+	containerId: string;
+	messages: SequenceInternalStep[];
+	rect: Rect;
+	branchPath: SequenceBranchPath[];
 	svg: string;
 }
 
@@ -98,8 +128,16 @@ export interface SequenceRenderedMessage {
 	message: SequenceMessage;
 	resolved: ResolvedMessage;
 	rel?: Relationship;
+	/** Visible sender lifeline id (may be a collapsed container). */
 	from: string;
+	/** Visible receiver lifeline id (may be a collapsed container). */
 	to: string;
+	/** Underlying canonical sender element id. */
+	originalFrom: string;
+	/** Underlying canonical receiver element id. */
+	originalTo: string;
+	/** True when at least one endpoint was lifted to a collapsed container lifeline. */
+	rerouted: boolean;
 	style: 'call' | 'async' | 'return';
 	edgeStyle: EdgeStyle;
 	y: number;
@@ -139,8 +177,15 @@ export interface SequenceDiagram {
 	groups: SequenceGroupBand[];
 	activations: SequenceActivation[];
 	messages: SequenceRenderedMessage[];
+	internalSummaries: SequenceInternalSummary[];
 	blocks: SequenceRenderedBlock[];
 	notes: SequenceRenderedNote[];
+	/** Containers that can be collapsed in this sequence. */
+	collapsible: Set<string>;
+	/** Effective collapsed containers for this render. */
+	collapsed: Set<string>;
+	/** Original participant element id -> visible lifeline id. */
+	participantMap: Map<string, string>;
 	legend: Legend;
 	defs: string;
 	contractTags: Map<string, string>;
@@ -152,6 +197,8 @@ export interface SequenceRenderOptions {
 	sequence?: string;
 	idPrefix?: string;
 	appendix?: boolean;
+	/** Explicit set of collapsed container ids; omit to use the sequence's declarative default. */
+	collapsed?: Iterable<string>;
 }
 
 export interface SequencePageResult {
@@ -185,6 +232,10 @@ interface MeasuredHeader {
 	id: string;
 	el: Element;
 	label: string;
+	collapsed: boolean;
+	hiddenParticipants: { id: string; label: string; el: Element }[];
+	toggleLabel?: string;
+	toggleRect?: Rect;
 	width: number;
 	height: number;
 	colour?: string;
@@ -214,26 +265,63 @@ function makeSyntheticScene(model: Model, profile: Profile, elementsById: Map<st
 		absences: [],
 		notes: [],
 		patterns,
-		elementsById
+		elementsById,
+		allMembers: new Set(),
+		collapsible: new Set(),
+		collapsed: new Set(),
+		edgeBundles: new Map(),
+		relToEdgeId: new Map(),
+		targetMap: new Map()
 	};
 }
 
+const CHANGE_RANK: Record<ReturnType<typeof changeStyle>, number> = {
+	new: 3,
+	modified: 2,
+	removed: 1,
+	reused: 0
+};
+
 function measureParticipantHeader(
-	p: { id: string; label: string; el: Element },
+	p: {
+		id: string;
+		label: string;
+		el: Element;
+		collapsed?: boolean;
+		hiddenParticipants?: { id: string; label: string; el: Element }[];
+	},
 	scene: Scene,
 	ctx: DrawCtx
 ): MeasuredHeader {
 	const { profile, patterns } = scene;
 	const { used } = ctx;
 	const e = p.el;
+	const collapsed = !!p.collapsed;
+	const hiddenParticipants = p.hiddenParticipants ?? [];
 	const kindDef = profile.elementKinds[e.kind];
 	const kindIcon = kindDef?.icon ?? 'component';
 	const pat = e.pattern ? patterns.get(e.pattern) : undefined;
 	const fam = pat ? profile.patternFamilies[pat.family] : undefined;
-	const cs = changeStyle(profile, e.change);
+	let cs = changeStyle(profile, e.change);
+	let effectiveChange = e.change;
+
+	const filterKeySet = new Set<string>([`change:${cs}`]);
+	if (collapsed && hiddenParticipants.length > 0) {
+		for (const hp of hiddenParticipants) {
+			const hcs = changeStyle(profile, hp.el.change);
+			filterKeySet.add(`change:${hcs}`);
+			if (CHANGE_RANK[hcs] > CHANGE_RANK[cs]) {
+				cs = hcs;
+				effectiveChange = hp.el.change;
+			}
+			if (hp.el.bespoke !== undefined) filterKeySet.add('pattern:bespoke');
+			else if (hp.el.pattern === null) filterKeySet.add('pattern:none');
+			else if (hp.el.pattern) filterKeySet.add(`pattern:${hp.el.pattern}`);
+			for (const extra of hp.el.patterns ?? []) filterKeySet.add(`pattern:${extra}`);
+		}
+	}
 	used.change.add(cs);
 
-	const filterKeys: string[] = [`change:${cs}`];
 	let colour: string | undefined;
 	let patternLabel: string | undefined;
 	let iconName = kindIcon;
@@ -246,18 +334,18 @@ function measureParticipantHeader(
 		bespoke = true;
 		used.bespoke = true;
 		patternLabel = BESPOKE_LABEL;
-		filterKeys.push('pattern:bespoke');
+		filterKeySet.add('pattern:bespoke');
 	} else if (e.pattern === null) {
 		noPattern = true;
 		used.noPattern = true;
 		patternLabel = 'NO PATTERN';
-		filterKeys.push('pattern:none');
+		filterKeySet.add('pattern:none');
 	} else if (e.pattern) {
 		used.patterns.set(e.pattern, (used.patterns.get(e.pattern) ?? 0) + 1);
 		used.primary.add(e.pattern);
-		filterKeys.push(`pattern:${e.pattern}`);
+		filterKeySet.add(`pattern:${e.pattern}`);
 		for (const extra of e.patterns ?? []) {
-			filterKeys.push(`pattern:${extra}`);
+			filterKeySet.add(`pattern:${extra}`);
 		}
 		colour = pat?.colour ?? fam?.colour;
 		iconName = pat?.icon ?? fam?.icon ?? kindIcon;
@@ -269,22 +357,37 @@ function measureParticipantHeader(
 	}
 	if (partial) used.partial = true;
 
-	const badgeDef = e.change ? profile.changeStates[e.change] : undefined;
-	const badge = badgeDef ? (badgeDef.badge ?? (badgeDef.style === 'reused' ? undefined : badgeDef.label.toUpperCase())) : undefined;
-	const bw = badge ? badgeWidth(badge) : 0;
+	const badgeDef = effectiveChange ? profile.changeStates[effectiveChange] : undefined;
+	const badge = badgeDef
+		? (badgeDef.badge ?? (badgeDef.style === 'reused' ? undefined : badgeDef.label.toUpperCase()))
+		: undefined;
+	const bw = badge ? Math.ceil(badgeWidth(badge) * 0.82) : 0;
+
+	const toggleLabel = collapsed ? `▸ ${hiddenParticipants.length}` : undefined;
+	const toggleW = toggleLabel ? Math.ceil(measure(toggleLabel, 9.5, 'b') + 10) : 0;
+	const rightExtras = (toggleW ? toggleW + 4 : 0) + (bw ? bw + 6 : 0);
 
 	const innerMax = HEAD_MAX_W - BAND_W - HEAD_PAD_X * 2;
 	const labelW = patternLabel ? measure(patternLabel, 9, 'b', 0.05) + 16 + (partial ? 10 : 0) : 0;
 	const titleSingleW = measure(p.label, 13.5, 's');
-	const neededInner = Math.max(labelW + (bw ? bw + 6 : 0), Math.min(titleSingleW, innerMax), HEAD_MIN_W - BAND_W - HEAD_PAD_X * 2);
+	const neededInner = Math.max(
+		labelW + rightExtras,
+		Math.min(titleSingleW, innerMax),
+		HEAD_MIN_W - BAND_W - HEAD_PAD_X * 2
+	);
 	const width = Math.ceil(Math.min(HEAD_MAX_W, Math.max(HEAD_MIN_W, BAND_W + HEAD_PAD_X * 2 + neededInner)));
 	const titleLines = wrap(p.label, width - BAND_W - HEAD_PAD_X * 2, 13.5, 's', 2);
 	const height = 24 + titleLines.length * 17 + 10;
+	const toggleRect = toggleLabel ? { x: width - toggleW - 4, y: 3.5, width: toggleW, height: 15 } : undefined;
 
 	return {
 		id: p.id,
 		el: e,
 		label: p.label,
+		collapsed,
+		hiddenParticipants,
+		toggleLabel,
+		toggleRect,
 		width,
 		height,
 		colour,
@@ -297,7 +400,7 @@ function measureParticipantHeader(
 		badge,
 		changeStyle: cs,
 		titleLines,
-		filterKeys
+		filterKeys: [...filterKeySet]
 	};
 }
 
@@ -327,6 +430,10 @@ function drawParticipantHeader(m: MeasuredHeader, x: number, y: number, h: numbe
 	const left = BAND_W + HEAD_PAD_X;
 	const out: string[] = [];
 
+	if (m.collapsed) {
+		// Subtle stacked-card silhouette to distinguish collapsed container lifelines
+		out.push(rect(3, 3, m.width, h, { rx: r, fill: C.surface, stroke: C.line, 'stroke-width': 1 }));
+	}
 	out.push(rect(0, 0, m.width, h, { rx: r, fill }));
 	out.push(rect(0, 0, m.width, 22, { fill: headerFill }));
 	out.push(rect(0, 0, BAND_W, h, { fill: bandFill }));
@@ -336,10 +443,11 @@ function drawParticipantHeader(m: MeasuredHeader, x: number, y: number, h: numbe
 
 	// Pattern / kind line in header band
 	out.push(icon(m.iconName, left, 5.5, 11, accentFg, 1.5));
+	const toggleSpace = m.toggleRect ? m.toggleRect.width + 8 : 0;
 	if (m.patternLabel) {
-		const bw = m.badge ? badgeWidth(m.badge) + 6 : 0;
-		const maxLbl = m.width - left - 15 - bw - 6;
-		const lbl = truncate(m.patternLabel, Math.max(24, maxLbl), 8.5, 'b');
+		const bw = m.badge ? Math.ceil(badgeWidth(m.badge) * 0.82) + 6 : 0;
+		const maxLbl = m.width - left - 15 - bw - toggleSpace - 6;
+		const lbl = truncate(m.patternLabel, Math.max(20, maxLbl), 8.5, 'b');
 		if (m.proposed || m.bespoke) {
 			const lw = measure(lbl, 8.5, 'b', 0.05) + 6;
 			out.push(rect(left + 13, 4.5, lw, 13, { rx: 2, fill: C.white, stroke: m.bespoke ? C.slate : accentFg, 'stroke-width': 0.8, 'stroke-dasharray': '3 2' }));
@@ -350,7 +458,13 @@ function drawParticipantHeader(m: MeasuredHeader, x: number, y: number, h: numbe
 	}
 	if (m.badge) {
 		const bw = badgeWidth(m.badge);
-		out.push(g(drawBadge(0, 0, m.badge, m.changeStyle), { transform: `${translate(m.width - bw * 0.82 - 5, 4)} scale(0.82)` }));
+		const bx = m.width - bw * 0.82 - 5 - toggleSpace;
+		out.push(g(drawBadge(0, 0, m.badge, m.changeStyle), { transform: `${translate(bx, 4)} scale(0.82)` }));
+	}
+	if (m.toggleRect && m.toggleLabel) {
+		const tr = m.toggleRect;
+		out.push(rect(tr.x, tr.y, tr.width, tr.height, { rx: 3, fill: C.white, stroke: C.line, 'stroke-width': 0.9 }));
+		out.push(text(tr.x + tr.width / 2, tr.y + 11, m.toggleLabel, { size: 9.5, weight: 700, fill: C.graphite, anchor: 'middle' }));
 	}
 
 	// Title lines
@@ -492,28 +606,106 @@ export function buildSequenceDiagram(
 	};
 
 	const rawParticipants = resolveParticipants(seq, model, profile);
-	const headers = rawParticipants.map((p) => measureParticipantHeader(p, scene, ctx));
+	const collapsible = collapsibleSequenceContainers(model, profile, seq);
+	const collapsed = new Set<string>();
+	if (options.collapsed !== undefined) {
+		for (const id of options.collapsed) if (collapsible.has(id)) collapsed.add(id);
+	} else {
+		for (const id of resolveSequenceCollapsed(model, profile, seq, collapsible)) collapsed.add(id);
+	}
+
+	// Map each raw participant to its outermost collapsed ancestor (or itself when expanded)
+	const participantMap = new Map<string, string>();
+	const hiddenByContainer = new Map<string, { id: string; label: string; el: Element }[]>();
+	const visibleList: {
+		id: string;
+		label: string;
+		el: Element;
+		collapsed: boolean;
+		hiddenParticipants: { id: string; label: string; el: Element }[];
+	}[] = [];
+	const visibleById = new Map<string, (typeof visibleList)[number]>();
+
+	for (const p of rawParticipants) {
+		const visId = visibleAncestor(p.id, collapsed, elementsById);
+		participantMap.set(p.id, visId);
+		if (visId !== p.id) {
+			let list = hiddenByContainer.get(visId);
+			if (!list) {
+				list = [];
+				hiddenByContainer.set(visId, list);
+			}
+			list.push(p);
+			let entry = visibleById.get(visId);
+			if (!entry) {
+				const cel = elementsById.get(visId)!;
+				entry = { id: visId, label: cel.title, el: cel, collapsed: true, hiddenParticipants: list };
+				visibleById.set(visId, entry);
+				visibleList.push(entry);
+			} else {
+				entry.collapsed = true;
+				entry.hiddenParticipants = list;
+			}
+		} else {
+			let entry = visibleById.get(p.id);
+			if (!entry) {
+				const list = hiddenByContainer.get(p.id) ?? [];
+				entry = {
+					id: p.id,
+					label: p.label,
+					el: p.el,
+					collapsed: collapsed.has(p.id) && list.length > 0,
+					hiddenParticipants: list
+				};
+				visibleById.set(p.id, entry);
+				visibleList.push(entry);
+			}
+		}
+	}
+	// Mark collapsed containers that were added directly before their hidden children
+	for (const entry of visibleList) {
+		const list = hiddenByContainer.get(entry.id);
+		if (list && list.length > 0) {
+			entry.collapsed = true;
+			entry.hiddenParticipants = list;
+		}
+	}
+	const visIdOf = (id: string): string => participantMap.get(id) ?? visibleAncestor(id, collapsed, elementsById);
+
+	const headers = visibleList.map((p) => measureParticipantHeader(p, scene, ctx));
 	const indexOf = new Map(headers.map((h, i) => [h.id, i]));
 	const headerH = Math.max(54, ...headers.map((h) => h.height));
 
-	// ---- Container group bands (contiguous runs sharing an immediate parent) ----
+	// ---- Container group bands (multi-level contiguous runs sharing expanded ancestors) ----
 	interface GroupRun {
 		parentId: string;
 		el: Element;
+		row: number;
 		start: number;
 		end: number;
 	}
+	const ancestorsByCol: string[][] = headers.map((h) =>
+		elementAncestors(h.id, elementsById)
+			.filter((aid) => {
+				const ae = elementsById.get(aid);
+				return !!ae && profile.elementKinds[ae.kind]?.role !== 'library';
+			})
+			.reverse()
+	);
+	const groupRows = Math.max(0, ...ancestorsByCol.map((a) => a.length));
 	const groupRuns: GroupRun[] = [];
-	for (let i = 0; i < headers.length; i++) {
-		const pid = headers[i].el.parent;
-		if (!pid) continue;
-		const parentEl = elementsById.get(pid);
-		if (!parentEl) continue;
-		const prev = groupRuns[groupRuns.length - 1];
-		if (prev && prev.parentId === pid && prev.end === i - 1) prev.end = i;
-		else groupRuns.push({ parentId: pid, el: parentEl, start: i, end: i });
+	for (let row = 0; row < groupRows; row++) {
+		for (let i = 0; i < headers.length; i++) {
+			const pid = ancestorsByCol[i][row];
+			if (!pid) continue;
+			const parentEl = elementsById.get(pid);
+			if (!parentEl) continue;
+			const prev = groupRuns[groupRuns.length - 1];
+			if (prev && prev.row === row && prev.parentId === pid && prev.end === i - 1) prev.end = i;
+			else groupRuns.push({ parentId: pid, el: parentEl, row, start: i, end: i });
+		}
 	}
-	const hasGroups = groupRuns.length > 0;
+	const hasGroups = groupRows > 0;
 
 	// ---- Pass 1: horizontal column positions ------------------------------------
 	const n = headers.length;
@@ -536,9 +728,14 @@ export function buildSequenceDiagram(
 			if (isSequenceNote(item)) continue;
 			const resolved = resolveMessage(item, rels, profile);
 			if (!resolved) continue;
-			const fi = indexOf.get(resolved.from);
-			const ti = indexOf.get(resolved.to);
+			const vFrom = visIdOf(resolved.from);
+			const vTo = visIdOf(resolved.to);
+			const fi = indexOf.get(vFrom);
+			const ti = indexOf.get(vTo);
 			if (fi === undefined || ti === undefined) continue;
+			const isHiddenInternal =
+				vFrom === vTo && collapsed.has(vFrom) && (resolved.from !== vFrom || resolved.to !== vTo);
+			if (isHiddenInternal) continue;
 			const cTag = tagForContract(resolved.contract);
 			const m = measureSeqMessage(resolved, cTag, fi === ti);
 			if (fi === ti) {
@@ -573,19 +770,22 @@ export function buildSequenceDiagram(
 	const diagramW = Math.ceil(Math.max(rightEdge + padRight, 420));
 
 	const topY = 12;
-	const headerY = hasGroups ? topY + GROUP_H + GROUP_GAP : topY;
+	const GROUP_ROW_STEP = GROUP_H + 4;
+	const headerY = hasGroups ? topY + (groupRows - 1) * GROUP_ROW_STEP + GROUP_H + GROUP_GAP : topY;
 	const lifelineTop = headerY + headerH;
 
 	// ---- Pass 2: vertical walk of steps -----------------------------------------
 	const renderedMessages: SequenceRenderedMessage[] = [];
+	const renderedInternals: SequenceInternalSummary[] = [];
 	const renderedBlocks: SequenceRenderedBlock[] = [];
 	const renderedNotes: SequenceRenderedNote[] = [];
 	let cursorY = lifelineTop + 26;
 	let msgCounter = 0;
+	let internalCounter = 0;
 	let blockCounter = 0;
 	let noteCounter = 0;
 
-	// Track which participants an item subtree touches (for scoping block frames)
+	// Track which visible participants an item subtree touches (for scoping block frames)
 	const spanOfItems = (items: SequenceItem[]): { minCol: number; maxCol: number } => {
 		let minCol = n - 1;
 		let maxCol = 0;
@@ -598,7 +798,7 @@ export function buildSequenceDiagram(
 				} else if (isSequenceNote(it)) {
 					const targets = it.on ? (Array.isArray(it.on) ? it.on : [it.on]) : [];
 					for (const t of targets) {
-						const ci = indexOf.get(t);
+						const ci = indexOf.get(visIdOf(t));
 						if (ci !== undefined) {
 							minCol = Math.min(minCol, ci);
 							maxCol = Math.max(maxCol, ci);
@@ -608,7 +808,7 @@ export function buildSequenceDiagram(
 				} else {
 					const r = resolveMessage(it, rels, profile);
 					if (!r) continue;
-					for (const id of [r.from, r.to]) {
+					for (const id of [visIdOf(r.from), visIdOf(r.to)]) {
 						const ci = indexOf.get(id);
 						if (ci !== undefined) {
 							minCol = Math.min(minCol, ci);
@@ -624,8 +824,30 @@ export function buildSequenceDiagram(
 	};
 
 	const walk = (items: SequenceItem[], depth: number, branchPath: SequenceBranchPath[]) => {
+		let pendingInternal: { containerId: string; messages: SequenceInternalStep[] } | undefined;
+		const flushInternal = () => {
+			if (!pendingInternal || !pendingInternal.messages.length) return;
+			const ci = indexOf.get(pendingInternal.containerId);
+			if (ci !== undefined) {
+				internalCounter++;
+				const iKey = `internal:${pendingInternal.containerId}:${internalCounter}`;
+				const drawn = drawInternalSummary(colX[ci], cursorY, pendingInternal.messages.length);
+				renderedInternals.push({
+					key: iKey,
+					containerId: pendingInternal.containerId,
+					messages: pendingInternal.messages,
+					rect: drawn.rect,
+					branchPath: [...branchPath],
+					svg: drawn.svg
+				});
+				cursorY += drawn.rect.height + 10;
+			}
+			pendingInternal = undefined;
+		};
+
 		for (const item of items) {
 			if (isSequenceBlock(item)) {
+				flushInternal();
 				blockCounter++;
 				const bKey = item.id ?? `block:${blockCounter}`;
 				const span = spanOfItems([item]);
@@ -672,10 +894,11 @@ export function buildSequenceDiagram(
 			}
 
 			if (isSequenceNote(item)) {
+				flushInternal();
 				noteCounter++;
 				const nKey = item.id ?? `note:${noteCounter}`;
 				const targets = item.on ? (Array.isArray(item.on) ? item.on : [item.on]) : [];
-				const cols = targets.map((id) => indexOf.get(id)).filter((i): i is number => i !== undefined);
+				const cols = targets.map((id) => indexOf.get(visIdOf(id))).filter((i): i is number => i !== undefined);
 				let nx: number;
 				let nw: number;
 				if (cols.length) {
@@ -696,11 +919,23 @@ export function buildSequenceDiagram(
 			if (isSequenceMessage(item)) {
 				const resolved = resolveMessage(item, rels, profile);
 				if (!resolved) continue;
-				const fi = indexOf.get(resolved.from);
-				const ti = indexOf.get(resolved.to);
+				const vFrom = visIdOf(resolved.from);
+				const vTo = visIdOf(resolved.to);
+				const fi = indexOf.get(vFrom);
+				const ti = indexOf.get(vTo);
 				if (fi === undefined || ti === undefined) continue;
 				msgCounter++;
 				const mKey = item.id ?? `msg:${msgCounter}`;
+				const isHiddenInternal =
+					vFrom === vTo && collapsed.has(vFrom) && (resolved.from !== vFrom || resolved.to !== vTo);
+				if (isHiddenInternal) {
+					if (pendingInternal && pendingInternal.containerId !== vFrom) flushInternal();
+					if (!pendingInternal) pendingInternal = { containerId: vFrom, messages: [] };
+					pendingInternal.messages.push({ stepIndex: msgCounter, key: mKey, message: item, resolved, rel: resolved.rel });
+					continue;
+				}
+				flushInternal();
+
 				const cTag = tagForContract(resolved.contract);
 				const st = sequenceMessageStyle(resolved, scene);
 				edgeStyles.set(st.key, st);
@@ -732,8 +967,11 @@ export function buildSequenceDiagram(
 					message: item,
 					resolved,
 					rel: resolved.rel,
-					from: resolved.from,
-					to: resolved.to,
+					from: vFrom,
+					to: vTo,
+					originalFrom: resolved.from,
+					originalTo: resolved.to,
+					rerouted: vFrom !== resolved.from || vTo !== resolved.to,
 					style: resolved.style,
 					edgeStyle: st,
 					y: arrowY,
@@ -745,6 +983,7 @@ export function buildSequenceDiagram(
 				cursorY += mm.height + 8;
 			}
 		}
+		flushInternal();
 	};
 	walk(seq.steps, 0, []);
 
@@ -758,22 +997,28 @@ export function buildSequenceDiagram(
 
 	// ---- Draw container grouping bands (header + subtle vertical lane) ----------
 	const groups: SequenceGroupBand[] = groupRuns.map((run, gi) => {
-		const gx = colX[run.start] - headers[run.start].width / 2 - 8;
-		const gx2 = colX[run.end] + headers[run.end].width / 2 + 8;
+		const bandY = topY + run.row * GROUP_ROW_STEP;
+		const padX = 8 + (groupRows - 1 - run.row) * 4;
+		const gx = colX[run.start] - headers[run.start].width / 2 - padX;
+		const gx2 = colX[run.end] + headers[run.end].width / 2 + padX;
 		const gw = gx2 - gx;
-		const laneH = lifelineBottom - topY + 6;
-		const r: Rect = { x: gx, y: topY, width: gw, height: laneH };
+		const laneH = lifelineBottom - bandY + 6;
+		const r: Rect = { x: gx, y: bandY, width: gw, height: laneH };
 		const kindIcon = profile.elementKinds[run.el.kind]?.icon ?? 'container';
-		const title = truncate(run.el.title.toUpperCase(), Math.max(40, gw - 36), 10, 'b');
-		const laneFill = gi % 2 === 0 ? '#f8fafc' : '#f1f5f9';
+		const canCollapse = collapsible.has(run.parentId);
+		const title = truncate(run.el.title.toUpperCase(), Math.max(36, gw - (canCollapse ? 56 : 36)), 10, 'b');
+		const laneFill = (gi + run.row) % 2 === 0 ? '#f8fafc' : '#f1f5f9';
+		const toggleRect: Rect | undefined = canCollapse
+			? { x: gx + gw - 23, y: bandY + 3, width: 19, height: 20 }
+			: undefined;
 		const svg = g(
-			rect(gx, topY, gw, laneH, { rx: 4, fill: laneFill, 'fill-opacity': 0.52, stroke: C.hairline, 'stroke-width': 0.9 }) +
-				rect(gx, topY, gw, GROUP_H, { rx: 3, fill: C.surface, stroke: C.line, 'stroke-width': 1 }) +
-				icon(kindIcon, gx + 8, topY + 6.5, 13, C.slate, 1.4) +
-				text(gx + 26, topY + 16.5, title, { size: 10, weight: 700, fill: C.graphite, letterSpacing: 0.06 }),
+			rect(gx, bandY, gw, laneH, { rx: 4, fill: laneFill, 'fill-opacity': 0.52, stroke: C.hairline, 'stroke-width': 0.9 }) +
+				rect(gx, bandY, gw, GROUP_H, { rx: 3, fill: C.surface, stroke: C.line, 'stroke-width': 1 }) +
+				icon(kindIcon, gx + 8, bandY + 6.5, 13, C.slate, 1.4) +
+				text(gx + 26, bandY + 16.5, title, { size: 10, weight: 700, fill: C.graphite, letterSpacing: 0.06 }),
 			{ 'data-group': run.parentId }
 		);
-		return { parentId: run.parentId, el: run.el, rect: r, svg };
+		return { parentId: run.parentId, el: run.el, rect: r, collapsible: canCollapse, toggleRect, svg };
 	});
 
 	// ---- Draw participants (headers, lifelines, optional footers) ---------------
@@ -786,7 +1031,7 @@ export function buildSequenceDiagram(
 		const footerSvg = showFooters ? drawParticipantHeader(h, hx, lifelineBottom, headerH, ctx) : undefined;
 		const lifelineSvg = line(cx, lifelineTop, cx, lifelineBottom, {
 			stroke: h.changeStyle === 'reused' ? C.hairline : C.line,
-			'stroke-width': 1.5,
+			'stroke-width': h.collapsed ? 2 : 1.5,
 			'stroke-dasharray': '5 4'
 		});
 		return {
@@ -794,6 +1039,9 @@ export function buildSequenceDiagram(
 			el: h.el,
 			label: h.label,
 			parentId: h.el.parent,
+			collapsed: h.collapsed || undefined,
+			hiddenParticipants: h.collapsed ? h.hiddenParticipants : undefined,
+			toggleRect: h.toggleRect,
 			x: cx,
 			headerRect,
 			footerRect,
@@ -820,8 +1068,12 @@ export function buildSequenceDiagram(
 		groups,
 		activations,
 		messages: renderedMessages,
+		internalSummaries: renderedInternals,
 		blocks: renderedBlocks,
 		notes: renderedNotes,
+		collapsible,
+		collapsed,
+		participantMap,
 		legend,
 		defs,
 		contractTags,
@@ -862,6 +1114,25 @@ function drawBlockFrame(
 		}
 	}
 	return g(out.join(''), { class: 'seq-block', 'data-block': block.type });
+}
+
+function drawInternalSummary(cx: number, y: number, count: number): { rect: Rect; svg: string } {
+	const label = `··· ${count} internal step${count === 1 ? '' : 's'} ···`;
+	const w = Math.max(122, Math.ceil(measure(label, 10.5, 'm') + 20));
+	const h = 22;
+	const x = cx - w / 2;
+	const svg = g(
+		rect(x, y, w, h, {
+			rx: 11,
+			fill: C.surface,
+			stroke: C.line,
+			'stroke-width': 1,
+			'stroke-dasharray': '3 2'
+		}) +
+			text(cx, y + 14.5, label, { size: 10.5, weight: 500, fill: C.slate, anchor: 'middle' }),
+		{ class: 'seq-internal-pill' }
+	);
+	return { rect: { x, y, width: w, height: h }, svg };
 }
 
 function drawInlineNote(note: SequenceNote, x: number, y: number, w: number): { rect: Rect; svg: string } {
@@ -1136,6 +1407,7 @@ export function sequenceBodySvg(d: SequenceDiagram): string {
 		`<g class="seq-headers">${d.participants.map((p) => p.headerSvg).join('')}</g>` +
 		`<g class="seq-footers">${d.participants.map((p) => p.footerSvg ?? '').join('')}</g>` +
 		`<g class="seq-notes">${d.notes.map((n) => n.svg).join('')}</g>` +
+		`<g class="seq-internals">${d.internalSummaries.map((s) => s.svg).join('')}</g>` +
 		`<g class="seq-messages">${d.messages.map((m) => m.svg).join('')}</g>`
 	);
 }
@@ -1244,8 +1516,8 @@ export function renderSequenceAppendix(d: SequenceDiagram): string {
 	if (d.messages.length) {
 		lines.push('## Steps', '');
 		for (const m of d.messages) {
-			const from = d.elementsById.get(m.from)?.title ?? m.from;
-			const to = d.elementsById.get(m.to)?.title ?? m.to;
+			const from = d.elementsById.get(m.originalFrom)?.title ?? m.originalFrom;
+			const to = d.elementsById.get(m.originalTo)?.title ?? m.originalTo;
 			const arrow = m.style === 'return' ? '⇢' : '→';
 			const data = m.resolved.data ? ` — \`${m.resolved.data}\`` : '';
 			const cTag = m.resolved.contract ? ` (${d.contractTags.get(m.resolved.contract) ?? m.resolved.contract})` : '';

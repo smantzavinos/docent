@@ -1,4 +1,5 @@
 import type { Model, Profile, Tour } from '../model/types.js';
+import { resolveTourStepCollapsed } from '../model/collapse.js';
 import { stepNarration } from '../model/tours.js';
 import { narrationHtml, narrationText, stepFilter, tourHash } from '../viewer/tour.js';
 import { FAVICON_DATA_URI } from './favicon.js';
@@ -20,9 +21,12 @@ export async function exportTour(model: Model, profile: Profile, tour: Tour): Pr
 	const steps: TourExport['steps'] = [];
 	const total = tour.steps.length;
 	for (const [i, step] of tour.steps.entries()) {
+		const view = model.views.find((v) => v.id === step.view);
+		const collapsed = view ? resolveTourStepCollapsed(model, profile, view, step) : undefined;
 		const res = await renderView(model, profile, {
 			view: step.view,
 			idPrefix: `t${i + 1}-`,
+			collapsed,
 			tour: {
 				tourTitle: tour.title,
 				stepTitle: step.title,

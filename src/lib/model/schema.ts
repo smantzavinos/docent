@@ -23,6 +23,7 @@ const colour = { type: 'string', pattern: '^#[0-9a-fA-F]{3,8}$' };
 const severity = { enum: ['error', 'warning', 'off'] };
 const reason = { type: 'string', minLength: 1 };
 const patternFit = { enum: ['full', 'partial'] };
+const collapsedSpec = { anyOf: [{ const: 'all' }, { type: 'array', items: id }] };
 
 const patternDef = {
 	type: 'object',
@@ -133,7 +134,9 @@ export const modelSchema = {
 					exclude: { type: 'array', items: id },
 					omitRelationships: { type: 'array', items: id },
 					direction,
-					fields: { enum: ['all', 'changed', 'none'] }
+					fields: { enum: ['all', 'changed', 'none'] },
+					collapsed: collapsedSpec,
+					expanded: { type: 'array', items: id }
 				}
 			}
 		},
@@ -328,6 +331,8 @@ export const modelSchema = {
 								notes: { type: 'array', items: id },
 								dimOthers: { type: 'boolean' },
 								onlyChanges: { type: 'boolean' },
+								collapsed: collapsedSpec,
+								expanded: { type: 'array', items: id },
 								scenarios: { type: 'array', items: id },
 								requirements: { type: 'array', items: id }
 							}
@@ -362,6 +367,8 @@ export const modelSchema = {
 							]
 						}
 					},
+					collapsed: collapsedSpec,
+					expanded: { type: 'array', items: id },
 					steps: { type: 'array', minItems: 1, items: { $ref: '#/definitions/sequenceItem' } }
 				}
 			}

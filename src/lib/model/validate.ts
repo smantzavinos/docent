@@ -1,4 +1,5 @@
 import { viewMembers } from './view.js';
+import { collapsibleContainers } from './collapse.js';
 import { validateTours } from './tours.js';
 import { validateSequences } from './sequences.js';
 import { isDurable, isDurableMutation, requirementChangeStyle, requirementParents } from './requirements.js';
@@ -386,11 +387,24 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 				err('unknown-ref', `view references unknown element "${ref}"`, `view:${v.id}`);
 		for (const ref of v.omitRelationships ?? [])
 			if (!relationships.has(ref)) err('unknown-ref', `view omits unknown relationship "${ref}"`, `view:${v.id}`);
+		const members = viewMembers(model, profile, v);
+		const collapsible = collapsibleContainers(model, profile, v, members);
+		const checkCollapseRef = (ref: string, field: 'collapsed' | 'expanded') => {
+			if (!elements.has(ref)) {
+				err('unknown-ref', `view "${v.id}" ${field} references unknown element "${ref}"`, `view:${v.id}`);
+			} else if (!members.has(ref)) {
+				lint('warning', 'collapse-not-in-view', `view "${v.id}" ${field} lists "${ref}", which is not shown in this view`, `view:${v.id}`);
+			} else if (!collapsible.has(ref)) {
+				lint('warning', 'collapse-not-collapsible', `view "${v.id}" ${field} lists "${ref}", which has no child elements in this view`, `view:${v.id}`);
+			}
+		};
+		if (Array.isArray(v.collapsed)) for (const ref of v.collapsed) checkCollapseRef(ref, 'collapsed');
+		for (const ref of v.expanded ?? []) checkCollapseRef(ref, 'expanded');
 		// Card colour and line colour are separate channels (D19): pattern on cards + enforcement on
 		// lines is fine. Two categorical palettes (pattern hues on cards, kind hues on lines) are not.
 		if (notation.colour.nodes === 'pattern' && notation.colour.edges === 'kind')
 			lint('warning', 'colour-meaning', `view kind "${v.kind}" colours cards by pattern AND lines by kind; two palettes compete — colour lines by enforcement or not at all`, `view:${v.id}`);
-		if (notation.forbidSiblingChains) siblingChains(model, v, viewMembers(model, profile, v), elements, (m, at) => lint(rules.siblingChains, 'sibling-chain', m, at));
+		if (notation.forbidSiblingChains) siblingChains(model, v, members, elements, (m, at) => lint(rules.siblingChains, 'sibling-chain', m, at));
 	}
 
 	// ---- sequences, tours, plan & comments (only when the core model is otherwise sound) --------

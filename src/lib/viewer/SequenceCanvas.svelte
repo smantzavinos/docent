@@ -18,11 +18,12 @@
 		onselect,
 		onhoverparticipant,
 		onbranch,
+		ontogglecollapse,
 		onusercamera
 	}: {
 		diagram: SequenceDiagram;
 		highlight?: string[];
-		/** Selected participant element id or message key. */
+		/** Selected participant element id, message key, or internal summary key. */
 		selected?: string;
 		/** Active playback message key(s) synced with C4 FlowPlayer. */
 		activeKeys?: string[];
@@ -37,6 +38,7 @@
 		onselect: (id: string | undefined) => void;
 		onhoverparticipant?: (id: string | undefined) => void;
 		onbranch?: (blockKey: string, branchIndex: number) => void;
+		ontogglecollapse?: (containerId: string) => void;
 		onusercamera?: () => void;
 	} = $props();
 
@@ -116,6 +118,22 @@
 			return;
 		}
 		setCamera(fitCamera(port, { width: vw, height: vh }));
+	}
+
+	/** Smoothly glide to fit the whole sequence diagram (used by collapse/expand actions). */
+	export function glideToFit(ms = 280) {
+		if (!viewport) return;
+		endDrag();
+		const port = sizeOf(stage ?? viewport);
+		if (fitMode === 'width' && port.width > 0 && port.height > 0) {
+			const pad = 12;
+			const z = Math.min(1, Math.max(0.35, (port.width - pad * 2) / vw));
+			const x = Math.round((port.width - vw * z) / 2);
+			const y = vh * z <= port.height ? Math.round((port.height - vh * z) / 2) : pad;
+			animateTo({ x, y, zoom: z }, ms);
+			return;
+		}
+		animateTo(fitCamera(port, { width: vw, height: vh }), ms);
 	}
 
 	export function zoomBy(factor: number, cx?: number, cy?: number) {
@@ -238,6 +256,8 @@
 			seen.add(cur);
 			cur = diagram.elementsById.get(cur)?.parent;
 		}
+		// Child highlighted on C4 → light up its collapsed container lifeline in the sequence
+		if (diagram.participantMap.get(crossHighlightElementId) === elId) return true;
 		return false;
 	};
 	const participantOpacity = (id: string, keys: string[]) => {
@@ -290,8 +310,34 @@
 		<rect x={-PAD} y={-PAD} width={vw} height={vh} fill="#ffffff" />
 
 		<g class="seq-groups">
-			{#each diagram.groups as gr (gr.parentId + ':' + gr.rect.x)}
-				<g>{@html gr.svg}</g>
+			{#each diagram.groups as gr (gr.parentId + ':' + gr.rect.x + ':' + gr.rect.y)}
+				<g>
+					{@html gr.svg}
+					{#if gr.collapsible && gr.toggleRect && ontogglecollapse}
+						{@const tr = gr.toggleRect}
+						<g
+							class="seq-hit seq-collapse-toggle"
+							role="button"
+							tabindex="0"
+							aria-label={`Collapse ${gr.el.title}`}
+							onclick={(e) => {
+								e.stopPropagation();
+								ontogglecollapse(gr.parentId);
+							}}
+							onkeydown={(e) => {
+								if (e.key === 'Enter' || e.key === ' ') {
+									e.preventDefault();
+									e.stopPropagation();
+									ontogglecollapse(gr.parentId);
+								}
+							}}
+						>
+							<title>Collapse {gr.el.title}</title>
+							<rect class="group-toggle-bg" x={tr.x} y={tr.y} width={tr.width} height={tr.height} rx="3" />
+							<text class="group-toggle-glyph" x={tr.x + tr.width / 2} y={tr.y + 13.5} text-anchor="middle" font-size="10.5" font-weight="700">▾</text>
+						</g>
+					{/if}
+				</g>
 			{/each}
 		</g>
 
@@ -361,6 +407,11 @@
 						e.stopPropagation();
 						onselect(p.id);
 					}}
+					ondblclick={(e) => {
+						if (!p.collapsed || !ontogglecollapse) return;
+						e.stopPropagation();
+						ontogglecollapse(p.id);
+					}}
 					onkeydown={(e) => e.key === 'Enter' && onselect(p.id)}
 				>
 					{#if isSel || isHov || isCross}
@@ -378,6 +429,35 @@
 						/>
 					{/if}
 					{@html p.headerSvg}
+					{#if p.collapsed && p.toggleRect && ontogglecollapse}
+						<g
+							class="seq-hit seq-collapse-toggle"
+							role="button"
+							tabindex="0"
+							aria-label={`Expand ${p.label} (${p.hiddenParticipants?.length ?? 0} hidden)`}
+							onclick={(e) => {
+								e.stopPropagation();
+								ontogglecollapse(p.id);
+							}}
+							onkeydown={(e) => {
+								if (e.key === 'Enter' || e.key === ' ') {
+									e.preventDefault();
+									e.stopPropagation();
+									ontogglecollapse(p.id);
+								}
+							}}
+						>
+							<title>Expand {p.label} ({p.hiddenParticipants?.length ?? 0} hidden)</title>
+							<rect
+								class="pill-toggle-hit"
+								x={p.headerRect.x + p.toggleRect.x - 3}
+								y={p.headerRect.y + p.toggleRect.y - 3}
+								width={p.toggleRect.width + 6}
+								height={p.toggleRect.height + 6}
+								rx="4"
+							/>
+						</g>
+					{/if}
 				</g>
 				{#if p.footerSvg && p.footerRect}
 					<g
@@ -398,9 +478,43 @@
 							e.stopPropagation();
 							onselect(p.id);
 						}}
+						ondblclick={(e) => {
+							if (!p.collapsed || !ontogglecollapse) return;
+							e.stopPropagation();
+							ontogglecollapse(p.id);
+						}}
 						onkeydown={(e) => e.key === 'Enter' && onselect(p.id)}
 					>
 						{@html p.footerSvg}
+						{#if p.collapsed && p.toggleRect && ontogglecollapse}
+							<g
+								class="seq-hit seq-collapse-toggle"
+								role="button"
+								tabindex="0"
+								aria-label={`Expand ${p.label}`}
+								onclick={(e) => {
+									e.stopPropagation();
+									ontogglecollapse(p.id);
+								}}
+								onkeydown={(e) => {
+									if (e.key === 'Enter' || e.key === ' ') {
+										e.preventDefault();
+										e.stopPropagation();
+										ontogglecollapse(p.id);
+									}
+								}}
+							>
+								<title>Expand {p.label}</title>
+								<rect
+									class="pill-toggle-hit"
+									x={p.footerRect.x + p.toggleRect.x - 3}
+									y={p.footerRect.y + p.toggleRect.y - 3}
+									width={p.toggleRect.width + 6}
+									height={p.toggleRect.height + 6}
+									rx="4"
+								/>
+							</g>
+						{/if}
 					</g>
 				{/if}
 			{/each}
@@ -409,6 +523,47 @@
 		<g class="seq-notes">
 			{#each diagram.notes as n (n.key)}
 				<g style:opacity={isInactiveBranch(n.branchPath) ? 0.25 : 1}>{@html n.svg}</g>
+			{/each}
+		</g>
+
+		<g class="seq-internals">
+			{#each diagram.internalSummaries as s (s.key)}
+				{@const isSel = selected === s.key}
+				{@const isHov = hovered === s.key}
+				<g
+					class="seq-hit seq-internal"
+					style:opacity={isInactiveBranch(s.branchPath) ? 0.25 : 1}
+					role="button"
+					tabindex="-1"
+					aria-label={`${s.messages.length} internal step${s.messages.length === 1 ? '' : 's'} inside ${diagram.elementsById.get(s.containerId)?.title ?? s.containerId}`}
+					onpointerenter={() => (hovered = s.key)}
+					onpointerleave={() => (hovered = undefined)}
+					onclick={(e) => {
+						e.stopPropagation();
+						onselect(s.key);
+					}}
+					ondblclick={(e) => {
+						if (!ontogglecollapse) return;
+						e.stopPropagation();
+						ontogglecollapse(s.containerId);
+					}}
+					onkeydown={(e) => e.key === 'Enter' && onselect(s.key)}
+				>
+					<title>{s.messages.length} internal step{s.messages.length === 1 ? '' : 's'} — click to inspect, double-click to expand</title>
+					{#if isSel || isHov}
+						<rect
+							x={s.rect.x - 3}
+							y={s.rect.y - 3}
+							width={s.rect.width + 6}
+							height={s.rect.height + 6}
+							rx="13"
+							fill={isSel ? '#eff6ff' : 'none'}
+							stroke={isSel ? TOUR : '#64748b'}
+							stroke-width={isSel ? 1.8 : 1.1}
+						/>
+					{/if}
+					{@html s.svg}
+				</g>
 			{/each}
 		</g>
 
@@ -494,5 +649,36 @@
 		cursor: pointer;
 		transition: opacity 120ms ease;
 		outline: none;
+	}
+	.group-toggle-bg {
+		fill: rgba(255, 255, 255, 0.85);
+		stroke: #cbd5e1;
+		stroke-width: 1;
+		transition: fill 120ms ease, stroke 120ms ease;
+	}
+	.group-toggle-glyph {
+		fill: #475569;
+		pointer-events: none;
+		transition: fill 120ms ease;
+	}
+	.seq-collapse-toggle:hover .group-toggle-bg,
+	.seq-collapse-toggle:focus-visible .group-toggle-bg {
+		fill: #e2e8f0;
+		stroke: #475569;
+	}
+	.seq-collapse-toggle:hover .group-toggle-glyph,
+	.seq-collapse-toggle:focus-visible .group-toggle-glyph {
+		fill: #0f172a;
+	}
+	.pill-toggle-hit {
+		fill: transparent;
+		stroke: transparent;
+		stroke-width: 1.25;
+		transition: fill 120ms ease, stroke 120ms ease;
+	}
+	.seq-collapse-toggle:hover .pill-toggle-hit,
+	.seq-collapse-toggle:focus-visible .pill-toggle-hit {
+		fill: rgba(15, 23, 42, 0.08);
+		stroke: #475569;
 	}
 </style>

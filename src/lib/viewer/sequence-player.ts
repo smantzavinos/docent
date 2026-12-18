@@ -60,6 +60,8 @@ export interface PlaybackHop {
 	toRolledUp: boolean;
 	offView?: PlaybackOffView;
 	isSelf: boolean;
+	/** True when both endpoints are hidden inside the same collapsed container. */
+	internalCollapsed?: boolean;
 	/** Matched C4 diagram edge id, when following a real routed edge. */
 	edgeId?: string;
 	/** Polyline in diagram coordinates from sender to receiver. */
@@ -256,6 +258,26 @@ export function compilePlayback(
 			const fromRect = visibleRects.get(fromVis.id)!;
 			const toRect = visibleRects.get(toVis.id)!;
 			if (fromVis.id === toVis.id) {
+				const internalCollapsed =
+					diagram.scene.collapsed.has(fromVis.id) && (fromVis.rolledUp || toVis.rolledUp);
+				if (internalCollapsed) {
+					return {
+						key,
+						message: msg,
+						resolved,
+						sourceEl: resolved.from,
+						targetEl: resolved.to,
+						fromId: fromVis.id,
+						toId: toVis.id,
+						fromRolledUp: fromVis.rolledUp,
+						toRolledUp: toVis.rolledUp,
+						isSelf: true,
+						internalCollapsed: true,
+						points: [],
+						synthetic: true,
+						bounds: fromRect
+					};
+				}
 				const pts = selfLoopPoints(fromRect);
 				return {
 					key,
@@ -274,11 +296,18 @@ export function compilePlayback(
 				};
 			}
 
-			// Prefer exact linked relationship edge if drawn in this diagram
+			// Prefer exact linked relationship edge (including lifted/bundled container edges)
 			if (resolved.rel) {
-				const linkedEdge = edgesById.get(resolved.rel.id);
+				const mappedId = diagram.scene.relToEdgeId.get(resolved.rel.id) ?? resolved.rel.id;
+				const linkedEdge = edgesById.get(mappedId);
 				if (linkedEdge && linkedEdge.points.length >= 2) {
-					const pts = isReturn ? [...linkedEdge.points].reverse() : [...linkedEdge.points];
+					const reverseDir =
+						linkedEdge.from === toVis.id && linkedEdge.to === fromVis.id
+							? true
+							: linkedEdge.from === fromVis.id && linkedEdge.to === toVis.id
+								? false
+								: isReturn;
+					const pts = reverseDir ? [...linkedEdge.points].reverse() : [...linkedEdge.points];
 					return {
 						key,
 						message: msg,
@@ -298,8 +327,21 @@ export function compilePlayback(
 				}
 			}
 
+			const pickBest = (candidates: DiagramEdge[]): DiagramEdge | undefined => {
+				if (candidates.length <= 1) return candidates[0];
+				if (resolved.enforcement) {
+					const byEnf = candidates.find((e) => e.rel.enforcement === resolved.enforcement);
+					if (byEnf) return byEnf;
+				}
+				if (resolved.kind) {
+					const byKind = candidates.find((e) => e.rel.kind === resolved.kind);
+					if (byKind) return byKind;
+				}
+				return candidates[0];
+			};
+
 			// Next, match any visible edge between the resolved endpoints
-			const direct = diagram.edges.find((e) => e.from === fromVis.id && e.to === toVis.id);
+			const direct = pickBest(diagram.edges.filter((e) => e.from === fromVis.id && e.to === toVis.id));
 			if (direct && direct.points.length >= 2) {
 				return {
 					key,
@@ -318,7 +360,7 @@ export function compilePlayback(
 					bounds: unionRects([fromRect, toRect, pointsBounds(direct.points)!])
 				};
 			}
-			const reverse = diagram.edges.find((e) => e.from === toVis.id && e.to === fromVis.id);
+			const reverse = pickBest(diagram.edges.filter((e) => e.from === toVis.id && e.to === fromVis.id));
 			if (reverse && reverse.points.length >= 2 && isReturn) {
 				const pts = [...reverse.points].reverse();
 				return {

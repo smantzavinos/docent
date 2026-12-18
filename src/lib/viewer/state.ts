@@ -57,33 +57,45 @@ export function isHighlighted(state: FilterState, filter: string): boolean {
 	return keys.length > 0 && keys.every((k) => state.highlight.includes(k));
 }
 
-/** Filter keys carried by each node and edge of a diagram. */
+/** Filter keys carried by each node and edge of a diagram (including rolled-up hidden descendants & bundled edges). */
 export function itemKeys(d: Diagram): Map<string, Set<string>> {
-	const { profile } = d.scene;
+	const { profile, elementsById } = d.scene;
 	const out = new Map<string, Set<string>>();
+	const addElementKeys = (e: NonNullable<Diagram['nodes'][number]['el']>, keys: Set<string>, area?: string) => {
+		if (e.pattern) keys.add(`pattern:${e.pattern}`);
+		if (e.pattern === null) keys.add('pattern:none');
+		if (isBespoke(e)) keys.add('pattern:bespoke');
+		for (const p of e.patterns ?? []) keys.add(`pattern:${p}`);
+		for (const part of e.parts ?? []) if (part.pattern) keys.add(`pattern:${part.pattern}`);
+		// a dropped item is a difference, never unchanged context
+		keys.add(isDropped(e) ? 'revision:removed' : `change:${changeStyle(profile, e.change)}`);
+		if (e.lifecycle) keys.add(`lifecycle:${e.lifecycle}`);
+		if (area) keys.add(`area:${area}`);
+		for (const r of e.satisfies ?? []) keys.add(`requirement:${r}`);
+	};
 	for (const n of d.nodes) {
 		const e = n.el;
 		const keys = new Set<string>();
+		const sn = d.scene.nodes.get(n.id);
 		if (e) {
-			if (e.pattern) keys.add(`pattern:${e.pattern}`);
-			if (e.pattern === null) keys.add('pattern:none');
-			if (isBespoke(e)) keys.add('pattern:bespoke');
-			for (const p of e.patterns ?? []) keys.add(`pattern:${p}`);
-			for (const part of e.parts ?? []) if (part.pattern) keys.add(`pattern:${part.pattern}`);
-			// a dropped item is a difference, never unchanged context
-			keys.add(isDropped(e) ? 'revision:removed' : `change:${changeStyle(profile, e.change)}`);
-			if (e.lifecycle) keys.add(`lifecycle:${e.lifecycle}`);
-			const area = d.scene.nodes.get(n.id)?.area;
-			if (area) keys.add(`area:${area}`);
-			for (const r of e.satisfies ?? []) keys.add(`requirement:${r}`);
+			addElementKeys(e, keys, sn?.area);
+			if (sn?.collapsed && sn.collapsedSummary) {
+				for (const hid of sn.collapsedSummary.hiddenIds) {
+					const he = elementsById.get(hid);
+					if (he) addElementKeys(he, keys, he.area ?? sn.area);
+				}
+			}
 		}
 		out.set(n.id, keys);
 	}
 	for (const e of d.edges) {
-		out.set(
-			e.id,
-			new Set([`edge:${e.style.key}`, isDropped(e.rel) ? 'revision:removed' : `change:${changeStyle(profile, e.rel.change)}`, ...(e.rel.satisfies ?? []).map((r) => `requirement:${r}`)])
-		);
+		const keys = new Set<string>([`edge:${e.style.key}`]);
+		const rels = e.bundle ? e.bundle.relationships : [e.rel];
+		for (const r of rels) {
+			keys.add(isDropped(r) ? 'revision:removed' : `change:${changeStyle(profile, r.change)}`);
+			for (const req of r.satisfies ?? []) keys.add(`requirement:${req}`);
+		}
+		out.set(e.id, keys);
 	}
 	return out;
 }
@@ -108,7 +120,13 @@ export function neighbourhood(d: Diagram, id: string): Set<string> {
 }
 
 function isUnchanged(keys: Set<string>): boolean {
-	return keys.has('change:reused');
+	return (
+		keys.has('change:reused') &&
+		!keys.has('change:new') &&
+		!keys.has('change:modified') &&
+		!keys.has('change:removed') &&
+		!keys.has('revision:removed')
+	);
 }
 
 /**
@@ -118,6 +136,7 @@ function isUnchanged(keys: Set<string>): boolean {
 export function classify(d: Diagram, state: FilterState, keys = itemKeys(d)): Map<string, Emphasis> {
 	const out = new Map<string, Emphasis>();
 	const ids = [...d.nodes.map((n) => n.id), ...d.edges.map((e) => e.id)];
+	const resolve = (id: string) => d.scene.targetMap.get(id) ?? id;
 	const highlight = new Set(state.highlight);
 	const matched = new Set<string>();
 	if (highlight.size) {
@@ -134,12 +153,13 @@ export function classify(d: Diagram, state: FilterState, keys = itemKeys(d)): Ma
 		}
 	}
 	// a tour step lights its spotlight and path (with their endpoints) on top of any highlight
-	const spot = new Set(state.spotlight ?? []);
-	const touring = spot.size > 0 || !!state.path?.length;
+	const spot = new Set((state.spotlight ?? []).map(resolve));
+	const pathSet = new Set((state.path ?? []).map((id) => d.scene.relToEdgeId.get(id) ?? resolve(id)));
+	const touring = spot.size > 0 || pathSet.size > 0;
 	if (touring) {
 		for (const id of spot) matched.add(id);
 		for (const e of d.edges) {
-			if (state.path?.includes(e.id)) {
+			if (pathSet.has(e.id)) {
 				matched.add(e.id);
 				matched.add(e.from);
 				matched.add(e.to);
@@ -148,7 +168,8 @@ export function classify(d: Diagram, state: FilterState, keys = itemKeys(d)): Ma
 	}
 	const dims = highlight.size > 0 || (touring && state.dimOthers !== false);
 	// during a tour the selection opens the panel but does not re-dim around itself; hover still does
-	const focusId = state.hover ?? (touring ? undefined : state.selected);
+	const rawFocus = state.hover ?? (touring ? undefined : state.selected);
+	const focusId = rawFocus ? resolve(rawFocus) : undefined;
 	const focus = focusId ? neighbourhood(d, focusId) : undefined;
 	for (const id of ids) {
 		const k = keys.get(id) ?? new Set();

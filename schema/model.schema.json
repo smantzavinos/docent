@@ -266,6 +266,27 @@
 							"changed",
 							"none"
 						]
+					},
+					"collapsed": {
+						"anyOf": [
+							{
+								"const": "all"
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							}
+						]
+					},
+					"expanded": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+						}
 					}
 				}
 			}
@@ -959,6 +980,27 @@
 								"onlyChanges": {
 									"type": "boolean"
 								},
+								"collapsed": {
+									"anyOf": [
+										{
+											"const": "all"
+										},
+										{
+											"type": "array",
+											"items": {
+												"type": "string",
+												"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+											}
+										}
+									]
+								},
+								"expanded": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+									}
+								},
 								"scenarios": {
 									"type": "array",
 									"items": {
@@ -1035,6 +1077,27 @@
 									}
 								}
 							]
+						}
+					},
+					"collapsed": {
+						"anyOf": [
+							{
+								"const": "all"
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							}
+						]
+					},
+					"expanded": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
 						}
 					},
 					"steps": {

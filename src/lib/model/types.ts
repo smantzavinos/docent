@@ -272,6 +272,10 @@ export interface Sequence {
 	view?: string;
 	/** Explicit lifeline order (element ids). Inferred from step order when omitted. */
 	participants?: SequenceParticipantRef[];
+	/** Container groups collapsed into single container lifelines by default (`"all"` or container element ids). */
+	collapsed?: CollapseSpec;
+	/** Container groups kept expanded by default (most useful alongside `collapsed: "all"`). */
+	expanded?: string[];
 	/** Ordered messages, control-flow blocks and inline notes. */
 	steps: SequenceItem[];
 }
@@ -372,6 +376,10 @@ export interface TourStep {
 	dimOthers?: boolean;
 	/** Hide reused context (the viewer's "Only changes"). */
 	onlyChanges?: boolean;
+	/** Override which containers are collapsed on this step (`"all"`, an array of container ids, or `[]` for none). */
+	collapsed?: CollapseSpec;
+	/** Containers kept expanded on this step (overrides view or step `collapsed`). */
+	expanded?: string[];
 	/** Ids of the scenarios this step walks. Shown under the narration. */
 	scenarios?: string[];
 	/** Ids of the requirements this step shows being met. Shown under the narration. */
@@ -422,7 +430,14 @@ export interface View {
 	direction?: Direction;
 	/** Field rendering for data elements in this view. Default "all". */
 	fields?: 'all' | 'changed' | 'none';
+	/** Containers collapsed by default in this view (`"all"` or an array of container element ids). */
+	collapsed?: CollapseSpec;
+	/** Containers kept expanded by default (most useful alongside `collapsed: "all"`). */
+	expanded?: string[];
 }
+
+/** Container collapse setting: `"all"` collapses every collapsible container; an array collapses those ids. */
+export type CollapseSpec = 'all' | string[];
 
 /** `auto` lays out both top-down and left-right and keeps the better result. */
 export type Direction = 'right' | 'down' | 'left' | 'up' | 'auto';
