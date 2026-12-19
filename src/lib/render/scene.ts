@@ -131,6 +131,14 @@ function styleOf(profile: Profile, change: string | undefined): SceneChangeStyle
 	return (change && profile.changeStates[change]?.style) || 'reused';
 }
 
+function modifiedChangeKey(profile: Profile): string | undefined {
+	if (profile.changeStates.modified?.style === 'modified') return 'modified';
+	for (const [k, def] of Object.entries(profile.changeStates)) {
+		if (def.style === 'modified') return k;
+	}
+	return undefined;
+}
+
 function bundleLabel(rels: Relationship[], profile: Profile): string {
 	if (rels.length === 1) return rels[0].label ?? '';
 	const labels = rels.map((r) => r.label?.trim()).filter((l): l is string => !!l);
@@ -267,9 +275,10 @@ export function buildScene(model: Model, profile: Profile, viewId?: string, opti
 			const directChildIds = directByContainer.get(n.id) ?? [];
 			const absCount = hiddenAbsenceCounts.get(n.id) ?? 0;
 			const changeCounts = { new: 0, modified: 0, removed: 0, reused: 0 };
-			let rolledUpChange = n.el.change;
-			let rolledUpChangeStyle: SceneChangeStyle = styleOf(profile, n.el.change);
-			let hasDropped = n.el.revision === 'removed';
+			const ownDropped = n.el.revision === 'removed';
+			const ownStyle: SceneChangeStyle = styleOf(profile, n.el.change);
+			let hasDropped = ownDropped;
+			let hasChangedDescendant = false;
 			let hasDivergence = false;
 			let hasProposed = false;
 			let hasBespoke = false;
@@ -278,16 +287,23 @@ export function buildScene(model: Model, profile: Profile, viewId?: string, opti
 				const he = byId.get(hid)!;
 				const hs = styleOf(profile, he.change);
 				changeCounts[hs]++;
-				if (CHANGE_RANK[hs] > CHANGE_RANK[rolledUpChangeStyle]) {
-					rolledUpChangeStyle = hs;
-					rolledUpChange = he.change;
+				if (hs !== 'reused') hasChangedDescendant = true;
+				if (he.revision === 'removed') {
+					hasDropped = true;
+					hasChangedDescendant = true;
 				}
-				if (he.revision === 'removed') hasDropped = true;
 				if (he.divergence || (he.ties ?? []).some((t) => t.divergence)) hasDivergence = true;
 				const elPatterns = [he.pattern, ...(he.patterns ?? []), ...(he.parts ?? []).map((p) => p.pattern)].filter((p): p is string => !!p);
 				if (elPatterns.some((p) => proposed.has(p))) hasProposed = true;
 				if (isBespoke(he)) hasBespoke = true;
 			}
+
+			// Never overwrite a container's own non-reused change state or dropped flag.
+			// When a reused/omitted live container holds any changed or dropped descendant,
+			// roll its badge/style up to MODIFIED (never NEW, never DROPPED).
+			const rollToModified = !ownDropped && ownStyle === 'reused' && hasChangedDescendant;
+			const rolledUpChangeStyle: SceneChangeStyle = rollToModified ? 'modified' : ownStyle;
+			const rolledUpChange = rollToModified ? (modifiedChangeKey(profile) ?? n.el.change) : n.el.change;
 
 			n.collapsedSummary = {
 				hiddenCount: hiddenIds.length > 0 ? hiddenIds.length : absCount,

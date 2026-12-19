@@ -78,18 +78,21 @@ describe('C4 collapsible containers, edge lifting, bundling & rendering', () => 
 		expect(scene.nodes.has('tbl1')).toBe(false);
 		expect(scene.absences).toHaveLength(0);
 
-		// Collapsed summaries roll up counts, change priority (new > modified > removed > reused), flags & internal edge count
+		// Collapsed summaries roll up reused containers with changed children to MODIFIED (never NEW),
+		// while preserving exact child counts & flags in collapsedSummary
 		const webNode = scene.nodes.get('web')!;
 		expect(webNode.collapsed).toBe(true);
 		expect(webNode.collapsedSummary).toMatchObject({
 			hiddenCount: 2,
 			internalEdgeCount: 1,
-			rolledUpChange: 'new'
+			rolledUpChange: 'modified',
+			rolledUpChangeStyle: 'modified',
+			changeCounts: { new: 1, modified: 1, removed: 0, reused: 0 }
 		});
 		const apiNode = scene.nodes.get('api')!;
 		expect(apiNode.collapsedSummary).toMatchObject({
 			hiddenCount: 3,
-			rolledUpChangeStyle: 'new',
+			rolledUpChangeStyle: 'modified',
 			hasProposed: true,
 			hasBespoke: true
 		});
@@ -190,5 +193,61 @@ describe('C4 collapsible containers, edge lifting, bundling & rendering', () => 
 		expect(s1.svg).toContain('▸ 3');
 		expect(s2.svg).toContain('Endpoint 1');
 		expect(s2.svg).toContain('▸ 2'); // `web` stays collapsed in Step 2!
+	});
+
+	it('preserves a container’s own non-reused change state and rolls reused/dropped-child containers to MODIFIED (never NEW or DROPPED)', async () => {
+		const m: Model = {
+			schemaVersion: 1,
+			title: 'Badge Rollup Rules',
+			views: [{ id: 'eng', kind: 'engineering', title: 'Eng' }],
+			elements: [
+				// 1. Existing modified container with a new child -> MUST stay MODIFIED, NOT NEW
+				{ id: 'cMod', kind: 'container', title: 'Mod Container', change: 'modified' },
+				{ id: 'cModChild', kind: 'component', parent: 'cMod', title: 'Brand New', pattern: 'api/mutation', change: 'new' },
+				// 2. Existing reused container with a new child -> rolls up to MODIFIED, NOT NEW
+				{ id: 'cReusedNew', kind: 'container', title: 'Reused + New Child', change: 'reused' },
+				{ id: 'cReusedNewChild', kind: 'component', parent: 'cReusedNew', title: 'Added Leaf', pattern: 'api/mutation', change: 'new' },
+				// 3. Brand new container with reused child -> MUST keep its own NEW
+				{ id: 'cNew', kind: 'container', title: 'New Container', change: 'new' },
+				{ id: 'cNewChild', kind: 'component', parent: 'cNew', title: 'Reused Inside', pattern: 'api/read-query', change: 'reused' },
+				// 4. Live reused container with a dropped (revision: removed) child -> rolls up to MODIFIED, NOT DROPPED / struck-through
+				{ id: 'cLiveDropChild', kind: 'container', title: 'Live With Dropped Child', change: 'reused' },
+				{ id: 'cDroppedLeaf', kind: 'component', parent: 'cLiveDropChild', title: 'Dropped Leaf', pattern: 'api/mutation', change: 'reused', revision: 'removed' },
+				// 5. Dropped container itself -> renders as DROPPED
+				{ id: 'cOwnDropped', kind: 'container', title: 'Dropped Container', change: 'reused', revision: 'removed' },
+				{ id: 'cOwnDroppedLeaf', kind: 'component', parent: 'cOwnDropped', title: 'Inside Dropped', pattern: 'api/mutation', change: 'reused' }
+			]
+		};
+		const res = check(m);
+		expect(res.ok).toBe(true);
+		const diagram = await buildDiagram(res.model!, res.profile!, {
+			view: 'eng',
+			collapsed: ['cMod', 'cReusedNew', 'cNew', 'cLiveDropChild', 'cOwnDropped']
+		});
+
+		const byId = new Map(diagram.nodes.map((n) => [n.id, n]));
+		expect(byId.get('cMod')!.collapsedSummary!.rolledUpChangeStyle).toBe('modified');
+		expect(byId.get('cMod')!.svg).toContain('>MODIFIED<');
+		expect(byId.get('cMod')!.svg).not.toContain('>NEW<');
+
+		expect(byId.get('cReusedNew')!.collapsedSummary!.rolledUpChangeStyle).toBe('modified');
+		expect(byId.get('cReusedNew')!.collapsedSummary!.changeCounts.new).toBe(1);
+		expect(byId.get('cReusedNew')!.svg).toContain('>MODIFIED<');
+		expect(byId.get('cReusedNew')!.svg).not.toContain('>NEW<');
+
+		expect(byId.get('cNew')!.collapsedSummary!.rolledUpChangeStyle).toBe('new');
+		expect(byId.get('cNew')!.svg).toContain('>NEW<');
+
+		expect(byId.get('cLiveDropChild')!.collapsedSummary!.rolledUpChangeStyle).toBe('modified');
+		expect(byId.get('cLiveDropChild')!.collapsedSummary!.hasDropped).toBe(true);
+		expect(byId.get('cLiveDropChild')!.svg).toContain('>MODIFIED<');
+		expect(byId.get('cLiveDropChild')!.svg).not.toContain('>DROPPED<');
+		expect(byId.get('cLiveDropChild')!.svg).not.toContain('stroke="#dc2626"');
+		expect(byId.get('cLiveDropChild')!.svg).not.toContain('stroke-dasharray="6 4"');
+		expect(byId.get('cLiveDropChild')!.svg).toContain('dropped inside');
+
+		expect(byId.get('cOwnDropped')!.svg).toContain('>DROPPED<');
+		expect(byId.get('cOwnDropped')!.svg).toContain('stroke="#dc2626"');
+		expect(byId.get('cOwnDropped')!.svg).toContain('stroke-dasharray="6 4"');
 	});
 });

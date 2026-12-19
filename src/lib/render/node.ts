@@ -464,8 +464,9 @@ interface CardStyle {
 
 function cardStyle(n: SceneNode, scene: Scene): CardStyle {
 	const { profile } = scene;
-	const dropped = isDropped(n.el) || !!n.collapsedSummary?.hasDropped;
-	// a dropped item reads as removed (dashed, struck through), in the dropped colour
+	// Only render DROPPED (red dashed / struck through) when the container itself is dropped.
+	// A dropped descendant rolls up a live reused container to MODIFIED without striking through the container.
+	const dropped = isDropped(n.el);
 	const style = dropped ? 'removed' : (n.collapsedSummary?.rolledUpChangeStyle ?? changeStyle(profile, n.el.change));
 	const base: CardStyle = { border: C.ink, borderWidth: 1.5, fill: C.white, title: C.ink, body: C.slate, strike: false, opacity: 1 };
 	if (style === 'reused') Object.assign(base, { border: C.faint, borderWidth: 1, opacity: 0.5 });
@@ -553,27 +554,22 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	const st = cardStyle(n, scene);
 	const id = identity(n, scene);
 	const ownDropped = isDropped(e);
-	const dropped = ownDropped || !!summary?.hasDropped;
 	const ownStyle = ownDropped ? 'removed' : changeStyle(profile, e.change);
-	const style = dropped ? 'removed' : (summary?.rolledUpChangeStyle ?? ownStyle);
-	if (dropped) used.dropped = true;
+	const style = ownDropped ? 'removed' : (summary?.rolledUpChangeStyle ?? ownStyle);
+	if (ownDropped) used.dropped = true;
 	else used.change.add(style);
 	if (n.area && notation.colour.nodes === 'area') used.areas.add(n.area);
 	const ownBadge = ownDropped ? DROPPED_BADGE : changeBadge(profile, e.change);
 	const badge =
 		ownBadge ??
-		(summary?.hasDropped
-			? DROPPED_BADGE
-			: summary && summary.rolledUpChangeStyle !== 'reused'
-				? (changeBadge(profile, summary.rolledUpChange) ?? summary.rolledUpChangeStyle.toUpperCase())
-				: undefined);
+		(summary && summary.rolledUpChangeStyle !== 'reused'
+			? (changeBadge(profile, summary.rolledUpChange) ?? summary.rolledUpChangeStyle.toUpperCase())
+			: undefined);
 	const badgeStyle: ChangeStyle | 'dropped' = ownDropped
 		? 'dropped'
 		: ownBadge
 			? ownStyle
-			: summary?.hasDropped
-				? 'dropped'
-				: style;
+			: style;
 	const collapsePillText = summary ? `▸ ${summary.hiddenCount}` : undefined;
 	const collapsePillW = collapsePillText ? Math.max(34, Math.ceil(measure(collapsePillText, 10, 'b') + 14)) : 0;
 	const pad = S.nodePad;
@@ -601,13 +597,15 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	const mapping = mappingText(e, scene);
 	if (mapping) used.mapping = true;
 
-	// Compact rolled-up change breakdown for collapsed containers with changed descendants
+	// Compact rolled-up change breakdown for collapsed containers with changed or dropped descendants
 	const rollupLine =
-		summary && summary.changeCounts.new + summary.changeCounts.modified + summary.changeCounts.removed > 0
+		summary &&
+		(summary.changeCounts.new + summary.changeCounts.modified + summary.changeCounts.removed > 0 || (summary.hasDropped && !ownDropped))
 			? [
 					summary.changeCounts.new > 0 ? `${summary.changeCounts.new} new` : '',
 					summary.changeCounts.modified > 0 ? `${summary.changeCounts.modified} modified` : '',
 					summary.changeCounts.removed > 0 ? `${summary.changeCounts.removed} removed` : '',
+					summary.hasDropped && !ownDropped ? 'dropped inside' : '',
 					summary.changeCounts.reused > 0 ? `${summary.changeCounts.reused} reused` : ''
 				]
 					.filter(Boolean)

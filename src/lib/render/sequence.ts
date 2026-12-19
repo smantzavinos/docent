@@ -275,12 +275,13 @@ function makeSyntheticScene(model: Model, profile: Profile, elementsById: Map<st
 	};
 }
 
-const CHANGE_RANK: Record<ReturnType<typeof changeStyle>, number> = {
-	new: 3,
-	modified: 2,
-	removed: 1,
-	reused: 0
-};
+function modifiedChangeKey(profile: Profile): string | undefined {
+	if (profile.changeStates.modified?.style === 'modified') return 'modified';
+	for (const [k, def] of Object.entries(profile.changeStates)) {
+		if (def.style === 'modified') return k;
+	}
+	return undefined;
+}
 
 function measureParticipantHeader(
 	p: {
@@ -302,25 +303,33 @@ function measureParticipantHeader(
 	const kindIcon = kindDef?.icon ?? 'component';
 	const pat = e.pattern ? patterns.get(e.pattern) : undefined;
 	const fam = pat ? profile.patternFamilies[pat.family] : undefined;
-	let cs = changeStyle(profile, e.change);
+	const ownDropped = e.revision === 'removed';
+	const ownStyle = ownDropped ? 'removed' : changeStyle(profile, e.change);
+	let cs = ownStyle;
 	let effectiveChange = e.change;
 
 	const filterKeySet = new Set<string>([`change:${cs}`]);
 	if (collapsed && hiddenParticipants.length > 0) {
+		let hasChangedDescendant = false;
 		for (const hp of hiddenParticipants) {
 			const hcs = changeStyle(profile, hp.el.change);
 			filterKeySet.add(`change:${hcs}`);
-			if (CHANGE_RANK[hcs] > CHANGE_RANK[cs]) {
-				cs = hcs;
-				effectiveChange = hp.el.change;
-			}
+			if (hcs !== 'reused' || hp.el.revision === 'removed') hasChangedDescendant = true;
 			if (hp.el.bespoke !== undefined) filterKeySet.add('pattern:bespoke');
 			else if (hp.el.pattern === null) filterKeySet.add('pattern:none');
 			else if (hp.el.pattern) filterKeySet.add(`pattern:${hp.el.pattern}`);
 			for (const extra of hp.el.patterns ?? []) filterKeySet.add(`pattern:${extra}`);
 		}
+		// Never overwrite a container's own non-reused change state or dropped state.
+		// A live reused container with changed/dropped hidden participants rolls up to MODIFIED.
+		if (!ownDropped && ownStyle === 'reused' && hasChangedDescendant) {
+			cs = 'modified';
+			effectiveChange = modifiedChangeKey(profile) ?? e.change;
+			filterKeySet.add('change:modified');
+		}
 	}
-	used.change.add(cs);
+	if (ownDropped) used.dropped = true;
+	else used.change.add(cs);
 
 	let colour: string | undefined;
 	let patternLabel: string | undefined;
@@ -358,9 +367,13 @@ function measureParticipantHeader(
 	if (partial) used.partial = true;
 
 	const badgeDef = effectiveChange ? profile.changeStates[effectiveChange] : undefined;
-	const badge = badgeDef
-		? (badgeDef.badge ?? (badgeDef.style === 'reused' ? undefined : badgeDef.label.toUpperCase()))
-		: undefined;
+	const badge = ownDropped
+		? 'DROPPED'
+		: badgeDef
+			? (badgeDef.badge ?? (badgeDef.style === 'reused' ? undefined : badgeDef.label.toUpperCase()))
+			: cs !== 'reused'
+				? cs.toUpperCase()
+				: undefined;
 	const bw = badge ? Math.ceil(badgeWidth(badge) * 0.82) : 0;
 
 	const toggleLabel = collapsed ? `▸ ${hiddenParticipants.length}` : undefined;

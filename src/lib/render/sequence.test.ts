@@ -216,4 +216,50 @@ describe('sequence renderer', () => {
 		expect(expanded.participants.map((p) => p.id)).toEqual(['btn', 'a1', 'a2']);
 		expect(expanded.groups.map((g) => g.parentId)).toEqual(['browser', 'worker', 'algo']);
 	});
+
+	it('preserves container own change badge and rolls reused containers with changed children to MODIFIED in sequences', () => {
+		const model: Model = {
+			schemaVersion: 1,
+			title: 'Seq Badge Rollup',
+			views: [{ id: 'eng', kind: 'engineering', title: 'Eng' }],
+			elements: [
+				{ id: 'cMod', kind: 'container', title: 'Modified Container', change: 'modified' },
+				{ id: 'mNew', kind: 'component', parent: 'cMod', title: 'New Child', pattern: 'web/page', change: 'new' },
+				{ id: 'cReused', kind: 'container', title: 'Reused Container', change: 'reused' },
+				{ id: 'rNew', kind: 'component', parent: 'cReused', title: 'Added Child', pattern: 'api/mutation', change: 'new' },
+				{ id: 'cNew', kind: 'container', title: 'New Container', change: 'new' },
+				{ id: 'nReused', kind: 'component', parent: 'cNew', title: 'Reused Child', pattern: 'api/read-query', change: 'reused' },
+				{ id: 'cDropChild', kind: 'container', title: 'Live Container', change: 'reused' },
+				{ id: 'dLeaf', kind: 'component', parent: 'cDropChild', title: 'Dropped Child', pattern: 'api/mutation', change: 'reused', revision: 'removed' }
+			],
+			relationships: [
+				{ id: 'e1', from: 'mNew', to: 'rNew', kind: 'calls', label: 'call 1', change: 'new' },
+				{ id: 'e2', from: 'rNew', to: 'nReused', kind: 'calls', label: 'call 2', change: 'new' },
+				{ id: 'e3', from: 'nReused', to: 'dLeaf', kind: 'calls', label: 'call 3', change: 'reused' }
+			],
+			sequences: [
+				{
+					id: 's',
+					title: 'Rollup flow',
+					collapsed: 'all',
+					steps: [{ relationship: 'e1' }, { relationship: 'e2' }, { relationship: 'e3' }]
+				}
+			]
+		};
+		const res = check(model);
+		expect(res.ok).toBe(true);
+		const d = buildSequenceDiagram(res.model!, res.profile!, { sequence: 's' });
+		const byId = new Map(d.participants.map((p) => [p.id, p]));
+
+		expect(byId.get('cMod')!.headerSvg).toContain('>MODIFIED<');
+		expect(byId.get('cMod')!.headerSvg).not.toContain('>NEW<');
+
+		expect(byId.get('cReused')!.headerSvg).toContain('>MODIFIED<');
+		expect(byId.get('cReused')!.headerSvg).not.toContain('>NEW<');
+
+		expect(byId.get('cNew')!.headerSvg).toContain('>NEW<');
+
+		expect(byId.get('cDropChild')!.headerSvg).toContain('>MODIFIED<');
+		expect(byId.get('cDropChild')!.headerSvg).not.toContain('>DROPPED<');
+	});
 });
