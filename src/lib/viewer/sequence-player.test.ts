@@ -146,4 +146,45 @@ describe('sequence-player', () => {
 		expect(frameDurationMs(0.2)).toBeGreaterThan(frameDurationMs(0.5));
 		expect(frameDurationMs(2)).toBeLessThan(frameDurationMs(1));
 	});
+
+	it('animates cross-boundary hops along lifted/bundled container edges and marks internal hops as internalCollapsed', async () => {
+		const { model, profile } = loadExample('versioned-wiring');
+		const res = check(model, profile);
+		expect(res.ok).toBe(true);
+		const seq = res.model!.sequences!.find((s) => s.id === 'write-pin')!;
+
+		// Collapse `web`, `api`, and `db` on the engineering view
+		const diagram = await buildDiagram(res.model!, res.profile!, {
+			view: 'engineering',
+			collapsed: ['web', 'api', 'db']
+		});
+		const compiled = compilePlayback(res.model!, res.profile!, seq, diagram, {});
+
+		// Frame 0 (`route -> frame`) and Frame 1 (`frame -> picker`) are internal inside collapsed `web`!
+		expect(compiled.frames[0].hops[0]).toMatchObject({
+			fromId: 'web',
+			toId: 'web',
+			isSelf: true,
+			internalCollapsed: true
+		});
+		expect(compiled.frames[0].hops[0].points).toEqual([]);
+		expect(compiled.frames[1].hops[0].internalCollapsed).toBe(true);
+
+		// Frame 2 (`picker -> guard`, linked to `pickerWrite`) traverses the lifted edge `web -> api` (NOT synthetic!)
+		const crossCall = compiled.frames[2].hops[0];
+		expect(crossCall.fromId).toBe('web');
+		expect(crossCall.toId).toBe('api');
+		expect(crossCall.synthetic).toBe(false);
+		expect(crossCall.edgeId).toBe(diagram.scene.relToEdgeId.get('pickerWrite'));
+		expect(crossCall.points.length).toBeGreaterThanOrEqual(2);
+
+		// Frame 6 (return `guard -> picker`) reverses along that exact lifted edge!
+		const crossReturn = compiled.frames[6].hops[0];
+		expect(crossReturn.fromId).toBe('api');
+		expect(crossReturn.toId).toBe('web');
+		expect(crossReturn.synthetic).toBe(false);
+		expect(crossReturn.edgeId).toBe(crossCall.edgeId);
+		expect(crossReturn.points[0]).toEqual(crossCall.points[crossCall.points.length - 1]);
+		expect(crossReturn.points[crossReturn.points.length - 1]).toEqual(crossCall.points[0]);
+	});
 });

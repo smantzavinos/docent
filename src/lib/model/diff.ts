@@ -123,6 +123,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		parent: S,
 		title: T,
 		subtitle: T,
+		changeSummary: T,
 		details: T,
 		pattern: S,
 		patternFit: S,
@@ -177,7 +178,8 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		colour: P,
 		catalog: T,
 		description: T,
-		code: C
+		code: C,
+		naming: S
 	},
 	scenario: { title: T },
 	// the requirement is its statement: rewording it or changing durability/target can change what the design must do (DECISIONS 87)
@@ -195,7 +197,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		source: T,
 		details: T
 	},
-	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, steps: S },
+	sequence: { title: T, subtitle: T, focus: T, view: P, participants: S, collapsed: P, expanded: P, steps: S },
 	plan: { summary: T },
 	planStep: {
 		title: T,
@@ -267,7 +269,11 @@ const UNORDERED = new Set([
 	'planStep.tests',
 	'planTest.testNames',
 	'planTest.verifies',
-	'planTest.evidence'
+	'planTest.evidence',
+	'view.collapsed',
+	'view.expanded',
+	'sequence.collapsed',
+	'sequence.expanded'
 ]);
 
 /** Values a missing property stands for. */

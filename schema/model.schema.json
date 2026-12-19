@@ -266,6 +266,27 @@
 							"changed",
 							"none"
 						]
+					},
+					"collapsed": {
+						"anyOf": [
+							{
+								"const": "all"
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							}
+						]
+					},
+					"expanded": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+						}
 					}
 				}
 			}
@@ -296,6 +317,9 @@
 						"type": "string"
 					},
 					"subtitle": {
+						"type": "string"
+					},
+					"changeSummary": {
 						"type": "string"
 					},
 					"details": {
@@ -825,6 +849,29 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"naming": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"suffix": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"forbidden": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"hint": {
+								"type": "string"
+							}
+						}
 					}
 				}
 			}
@@ -849,6 +896,18 @@
 					},
 					"summary": {
 						"type": "string"
+					},
+					"scope": {
+						"enum": [
+							"full",
+							"focused"
+						]
+					},
+					"audience": {
+						"type": "string"
+					},
+					"includeRequirementsStep": {
+						"type": "boolean"
 					},
 					"steps": {
 						"type": "array",
@@ -959,6 +1018,27 @@
 								"onlyChanges": {
 									"type": "boolean"
 								},
+								"collapsed": {
+									"anyOf": [
+										{
+											"const": "all"
+										},
+										{
+											"type": "array",
+											"items": {
+												"type": "string",
+												"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+											}
+										}
+									]
+								},
+								"expanded": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+									}
+								},
 								"scenarios": {
 									"type": "array",
 									"items": {
@@ -1035,6 +1115,27 @@
 									}
 								}
 							]
+						}
+					},
+					"collapsed": {
+						"anyOf": [
+							{
+								"const": "all"
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
+								}
+							}
+						]
+					},
+					"expanded": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"pattern": "^[A-Za-z_][A-Za-z0-9_.:/-]*$"
 						}
 					},
 					"steps": {

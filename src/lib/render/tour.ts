@@ -47,7 +47,8 @@ export function pathMarks(d: Diagram, path: string[], scale = 1): PathMark[] {
 	const marks: PathMark[] = [];
 	const edges = new Map(d.edges.map((e) => [e.id, e]));
 	const obstacles: Rect[] = [...d.nodes.map((n) => n.rect), ...d.edges.flatMap((e) => (e.label ? [e.label.rect] : []))];
-	path.forEach((id, i) => {
+	path.forEach((rawId, i) => {
+		const id = d.scene.relToEdgeId.get(rawId) ?? rawId;
 		const e = edges.get(id);
 		if (!e || e.points.length < 2) return;
 		let best: Point | undefined;
@@ -104,7 +105,12 @@ export function selectionRing(r: Rect): string {
 
 /** Bounds of what a step lights (lit cards, path connectors), or undefined when nothing is lit. */
 export function stepBounds(d: Diagram, f: FilterState, emphasis = classify(d, f)): Rect | undefined {
-	const lit = (id: string) => (f.spotlight?.includes(id) || f.path?.includes(id) || f.selected === id) && emphasis.get(id) !== 'hidden';
+	const resolve = (id: string) => d.scene.targetMap.get(id) ?? id;
+	const litIds = new Set<string>();
+	for (const id of f.spotlight ?? []) litIds.add(resolve(id));
+	for (const id of f.path ?? []) litIds.add(resolve(id));
+	if (f.selected) litIds.add(resolve(f.selected));
+	const lit = (id: string) => litIds.has(id) && emphasis.get(id) !== 'hidden';
 	const boxes: Rect[] = [];
 	for (const n of [...d.nodes, ...d.frames]) if (lit(n.id)) boxes.push(n.rect);
 	for (const e of d.edges) {
@@ -132,12 +138,14 @@ export function stepBodySvg(d: Diagram, f: FilterState, badgeScale = 1): string 
 	};
 	const edges = new Map(d.edges.map((e) => [e.id, e]));
 	const path = f.path ?? [];
-	const sel = f.selected ? [...d.nodes, ...d.frames].find((n) => n.id === f.selected) : undefined;
-	const selEdge = f.selected ? edges.get(f.selected) : undefined;
+	const glowIds = [...new Set(path.map((id) => d.scene.relToEdgeId.get(id) ?? id))];
+	const resolvedSel = f.selected ? (d.scene.targetMap.get(f.selected) ?? f.selected) : undefined;
+	const sel = resolvedSel ? [...d.nodes, ...d.frames].find((n) => n.id === resolvedSel) : undefined;
+	const selEdge = resolvedSel ? edges.get(resolvedSel) : undefined;
 	return (
 		d.frames.map((x) => x.svg).join('') +
-		path.map((id) => (edges.get(id) ? pathGlow(edges.get(id)!) : '')).join('') +
-		(selEdge && !path.includes(selEdge.id) ? pathGlow(selEdge) : '') +
+		glowIds.map((id) => (edges.get(id) ? pathGlow(edges.get(id)!) : '')).join('') +
+		(selEdge && !glowIds.includes(selEdge.id) ? pathGlow(selEdge) : '') +
 		`<g class="edges">${d.edges.map((e) => wrap(e.id, e.svg)).join('')}</g>` +
 		d.nodes.map((n) => wrap(n.id, n.svg)).join('') +
 		(sel ? selectionRing(sel.rect) : '') +

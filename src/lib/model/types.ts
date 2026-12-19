@@ -272,6 +272,10 @@ export interface Sequence {
 	view?: string;
 	/** Explicit lifeline order (element ids). Inferred from step order when omitted. */
 	participants?: SequenceParticipantRef[];
+	/** Container groups collapsed into single container lifelines by default (`"all"` or container element ids). */
+	collapsed?: CollapseSpec;
+	/** Container groups kept expanded by default (most useful alongside `collapsed: "all"`). */
+	expanded?: string[];
 	/** Ordered messages, control-flow blocks and inline notes. */
 	steps: SequenceItem[];
 }
@@ -342,6 +346,18 @@ export interface Tour {
 	id: string;
 	title: string;
 	summary?: string;
+	/**
+	 * `"full"` requires this tour on its own to cover every review item; `"focused"` scopes it to a
+	 * subset of the design (validated via union coverage across all authored tours).
+	 */
+	scope?: 'full' | 'focused';
+	/** Short reviewer/subsystem tag shown in tour switchers and index pages (e.g. "Overview", "Frontend"). */
+	audience?: string;
+	/**
+	 * Whether docent prepends the generated requirements step when `model.requirements` is non-empty.
+	 * Defaults to `true` for full/single/first tours and `false` for additional `scope: "focused"` tours.
+	 */
+	includeRequirementsStep?: boolean;
 	steps: TourStep[];
 	/**
 	 * Written by the tool only: `plan` marks the tour docent synthesizes from `model.plan`.
@@ -372,6 +388,10 @@ export interface TourStep {
 	dimOthers?: boolean;
 	/** Hide reused context (the viewer's "Only changes"). */
 	onlyChanges?: boolean;
+	/** Override which containers are collapsed on this step (`"all"`, an array of container ids, or `[]` for none). */
+	collapsed?: CollapseSpec;
+	/** Containers kept expanded on this step (overrides view or step `collapsed`). */
+	expanded?: string[];
 	/** Ids of the scenarios this step walks. Shown under the narration. */
 	scenarios?: string[];
 	/** Ids of the requirements this step shows being met. Shown under the narration. */
@@ -422,7 +442,14 @@ export interface View {
 	direction?: Direction;
 	/** Field rendering for data elements in this view. Default "all". */
 	fields?: 'all' | 'changed' | 'none';
+	/** Containers collapsed by default in this view (`"all"` or an array of container element ids). */
+	collapsed?: CollapseSpec;
+	/** Containers kept expanded by default (most useful alongside `collapsed: "all"`). */
+	expanded?: string[];
 }
+
+/** Container collapse setting: `"all"` collapses every collapsible container; an array collapses those ids. */
+export type CollapseSpec = 'all' | string[];
 
 /** `auto` lays out both top-down and left-right and keeps the better result. */
 export type Direction = 'right' | 'down' | 'left' | 'up' | 'auto';
@@ -436,6 +463,8 @@ export interface Element {
 	title: string;
 	/** One line (≤ ~64 chars). */
 	subtitle?: string;
+	/** Concise one-sentence summary of how a modified element's responsibilities change (≤ ~96 chars). */
+	changeSummary?: string;
 	/** Long text: footnotes in static SVG, side panel in the viewer. */
 	details?: string | string[];
 	/** Pattern id from the profile catalog or `proposedPatterns`. `null` = deliberately no pattern. */
@@ -669,6 +698,15 @@ export interface PatternFamilyDef {
 	colour: string;
 }
 
+export interface PatternNamingRule {
+	/** Allowed title suffixes (case-insensitive, e.g. `["Page", "Store"]`). Matching an allowed suffix satisfies the rule and skips `forbidden`. */
+	suffix?: string[];
+	/** Disallowed words or phrases in element titles (e.g. `["Manager", "Helper"]`). */
+	forbidden?: string[];
+	/** Short guidance appended to `pattern-naming` lint warnings. */
+	hint?: string;
+}
+
 export interface PatternDef {
 	id: string;
 	label: string;
@@ -682,6 +720,8 @@ export interface PatternDef {
 	description?: string;
 	/** The pattern's reference implementation: code references, as on an element (`Element.code`). */
 	code?: string[];
+	/** Optional element title naming convention checked by `rules.patternNaming`. */
+	naming?: PatternNamingRule;
 }
 
 export interface RelationshipKindDef {
@@ -773,8 +813,13 @@ export interface LintRules {
 	planCoverage?: Severity;
 	/** Addressed requirements, constraints, or scenarios not verified by any `plan.tests[]`. Default warning when `plan` exists. */
 	testCoverage?: Severity;
+	/** A modified element missing `changeSummary`. Default `"off"` (opt-in per profile). */
+	missingChangeSummary?: Severity;
+	/** An element title violating its primary pattern's `naming` rule (`suffix` / `forbidden`). Default `"warning"`. */
+	patternNaming?: Severity;
 	titleMaxChars?: number;
 	subtitleMaxChars?: number;
+	changeSummaryMaxChars?: number;
 	labelMaxChars?: number;
 	/** Budget for a requirement's title (default 120). */
 	requirementMaxChars?: number;

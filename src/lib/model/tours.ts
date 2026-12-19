@@ -1,5 +1,6 @@
 import type { Element, Model, Profile, Scenario, Tour, TourPathEntry, TourStep, View } from './types.js';
 import { viewMembers, viewRelationships } from './view.js';
+import { collapsibleContainers } from './collapse.js';
 import { PLAN_TOUR_ID, planOverviewMarkdown, planShipMarkdown, planStepMarkdown } from './plan-tour.js';
 import { REQUIREMENTS_STEP_ID, requirementsMarkdown, stepRequirements, unaddressedRequirements } from './requirements.js';
 
@@ -36,6 +37,14 @@ export interface TourCoverage {
 	tour: string;
 	items: CoverageItem[];
 	uncovered: CoverageItem[];
+}
+
+export interface UnionTourCoverage {
+	tours: string[];
+	items: CoverageItem[];
+	uncovered: CoverageItem[];
+	/** Authored tour ids that point at each covered review item id. */
+	coveredBy: Record<string, string[]>;
 }
 
 export const isJump = (p: TourPathEntry): p is { jump: true; text?: string } => typeof p === 'object' && p !== null && 'jump' in p;
@@ -227,10 +236,8 @@ function elementPatterns(e: Element): string[] {
 	return [e.pattern, ...(e.patterns ?? []), ...(e.parts ?? []).map((p) => p.pattern)].filter((p): p is string => !!p);
 }
 
-/** Items a review tour must point at, and which of them no step of *this* tour points at. */
-export function tourCoverage(model: Model, profile: Profile, tour: Tour): TourCoverage {
+function collectCoverageItems(model: Model, profile: Profile, index: Map<string, ViewIndex>): CoverageItem[] {
 	const isLibrary = (e: Element) => profile.elementKinds[e.kind]?.role === 'library';
-	const index = new Map(model.views.map((v) => [v.id, indexView(model, profile, v)]));
 	const shown = new Set<string>();
 	for (const vi of index.values()) {
 		vi.members.forEach((x) => shown.add(x));
@@ -256,7 +263,13 @@ export function tourCoverage(model: Model, profile: Profile, tour: Tour): TourCo
 	(model.notes ?? []).forEach((n, i) => {
 		if (n.kind === 'risk') add(noteKey(model, i), 'risk-note', n.title ?? n.text.slice(0, 60));
 	});
+	return items;
+}
 
+/** Items a review tour must point at, and which of them no step of *this* tour points at. */
+export function tourCoverage(model: Model, profile: Profile, tour: Tour): TourCoverage {
+	const index = new Map(model.views.map((v) => [v.id, indexView(model, profile, v)]));
+	const items = collectCoverageItems(model, profile, index);
 	const covered = new Set<string>();
 	for (const s of tour.steps) {
 		const vi = index.get(s.view);
@@ -268,6 +281,34 @@ export function tourCoverage(model: Model, profile: Profile, tour: Tour): TourCo
 /** Coverage of every tour, each judged on its own. */
 export function toursCoverage(model: Model, profile: Profile, tours: Tour[] = model.tours ?? []): TourCoverage[] {
 	return tours.map((t) => tourCoverage(model, profile, t));
+}
+
+/**
+ * Union coverage across a set of authored tours: every review item must be pointed at by at least
+ * one step of at least one tour.
+ */
+export function unionTourCoverage(model: Model, profile: Profile, tours: Tour[] = model.tours ?? []): UnionTourCoverage {
+	const index = new Map(model.views.map((v) => [v.id, indexView(model, profile, v)]));
+	const items = collectCoverageItems(model, profile, index);
+	const coveredBy: Record<string, string[]> = {};
+	for (const t of tours) {
+		const covered = new Set<string>();
+		for (const s of t.steps) {
+			const vi = index.get(s.view);
+			if (vi) stepCovers(model, profile, s, vi).forEach((x) => covered.add(x));
+		}
+		for (const id of covered) {
+			const list = coveredBy[id];
+			if (list) list.push(t.id);
+			else coveredBy[id] = [t.id];
+		}
+	}
+	return {
+		tours: tours.map((t) => t.id),
+		items,
+		uncovered: items.filter((i) => !coveredBy[i.id]?.length),
+		coveredBy
+	};
 }
 
 /** References, view membership, path contiguity, then coverage. */
@@ -324,6 +365,14 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 			};
 			for (const id of s.focus ?? []) checkItem(id, 'focus');
 			if (s.select) checkItem(s.select, 'select');
+			const stepCollapsible = collapsibleContainers(model, profile, vi.view, vi.members);
+			const checkStepCollapse = (ref: string, field: 'collapsed' | 'expanded') => {
+				if (!elements.has(ref)) err('unknown-ref', `${field} "${ref}" does not exist`, at);
+				else if (!vi.members.has(ref)) err('tour-not-in-view', `${field} "${ref}" is not shown in view "${s.view}"`, at);
+				else if (!stepCollapsible.has(ref)) warn('collapse-not-collapsible', `${field} "${ref}" has no child elements in view "${s.view}"`, at);
+			};
+			if (Array.isArray(s.collapsed)) for (const ref of s.collapsed) checkStepCollapse(ref, 'collapsed');
+			for (const ref of s.expanded ?? []) checkStepCollapse(ref, 'expanded');
 			for (const id of s.notes ?? []) {
 				if (!notes.has(id)) err('unknown-ref', `note "${id}" does not exist (give the note an id)`, at);
 				else if (!vi.notes.has(id)) err('tour-not-in-view', `note "${id}" is not shown in view "${s.view}"`, at);
@@ -355,13 +404,36 @@ export function validateTours(model: Model, profile: Profile): TourDiagnostic[] 
 		}
 	}
 	if (out.some((d) => d.severity === 'error')) return out;
-	for (const c of toursCoverage(model, profile, tours))
-		for (const u of c.uncovered)
-			warn(
-				'tour-coverage',
-				`tour "${c.tour}": ${u.reason} item "${u.title}" (${u.id}) is not pointed at by any step — focus, select, path or a named note; highlights don't count`,
-				u.id
-			);
+	if (tours.length === 1 && tours[0].scope !== 'focused') {
+		for (const c of toursCoverage(model, profile, tours))
+			for (const u of c.uncovered)
+				warn(
+					'tour-coverage',
+					`tour "${c.tour}": ${u.reason} item "${u.title}" (${u.id}) is not pointed at by any step — focus, select, path or a named note; highlights don't count`,
+					u.id
+				);
+	} else if (tours.length > 0) {
+		const fullTours = tours.filter((t) => t.scope === 'full');
+		for (const t of fullTours) {
+			const c = tourCoverage(model, profile, t);
+			for (const u of c.uncovered)
+				warn(
+					'tour-coverage',
+					`tour "${c.tour}": ${u.reason} item "${u.title}" (${u.id}) is not pointed at by any step — focus, select, path or a named note; highlights don't count`,
+					u.id
+				);
+		}
+		if (fullTours.length < tours.length) {
+			const union = unionTourCoverage(model, profile, tours);
+			const prefix = tours.length === 1 ? `tour "${tours[0].id}"` : `across ${tours.length} tours`;
+			for (const u of union.uncovered)
+				warn(
+					'tour-coverage',
+					`${prefix}: ${u.reason} item "${u.title}" (${u.id}) is not pointed at by any step — focus, select, path or a named note; highlights don't count`,
+					u.id
+				);
+		}
+	}
 	for (const s of unwalkedScenarios(model))
 		warn('scenario-coverage', `scenario "${s.title}" (${s.id}) is walked by no tour step — name it in the "scenarios" of the steps that show it`, `scenario:${s.id}`);
 	if (tours.length && !model.requirements?.length)

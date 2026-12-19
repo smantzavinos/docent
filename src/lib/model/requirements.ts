@@ -205,11 +205,21 @@ export function requirementsStep(model: Pick<Model, 'requirements' | 'views'>, t
 }
 
 /**
- * The tours as a reviewer walks them: when the model has requirements, each authored tour starts
- * with the generated requirements step; when the model has `plan.steps`, an auto-generated `plan`
- * tour is appended so design and implementation can be walked separately. Authored tours are never
- * changed in place; validation and design `tour-coverage` read `model.tours`, everything that shows
- * or exports a tour reads this.
+ * Whether docent prepends the generated requirements step for an authored tour when `model.requirements`
+ * is non-empty: honors explicit `tour.includeRequirementsStep`; otherwise defaults to `true` for the
+ * first/single tour and any non-focused tour, and `false` for additional `scope: "focused"` tours.
+ */
+export function tourIncludesRequirementsStep(tour: Tour, index = 0): boolean {
+	if (tour.includeRequirementsStep !== undefined) return tour.includeRequirementsStep;
+	return index === 0 || tour.scope !== 'focused';
+}
+
+/**
+ * The tours as a reviewer walks them: when the model has requirements, each qualifying authored tour
+ * starts with the generated requirements step; when the model has `plan.steps`, an auto-generated
+ * `plan` tour is appended so design and implementation can be walked separately. Authored tours are
+ * never changed in place; validation and design `tour-coverage` read `model.tours`, everything that
+ * shows or exports a tour reads this.
  */
 export function reviewTours(
 	model: Pick<Model, 'requirements' | 'views' | 'tours'> & Partial<Pick<Model, 'elements' | 'relationships' | 'plan'>>,
@@ -217,7 +227,11 @@ export function reviewTours(
 ): Tour[] {
 	const authored = model.tours ?? [];
 	const withReqs = model.requirements?.length
-		? authored.map((t) => (t.steps[0]?.generated === 'requirements' ? t : { ...t, steps: [requirementsStep(model, t, profile), ...t.steps] }))
+		? authored.map((t, i) =>
+				!tourIncludesRequirementsStep(t, i) || t.steps[0]?.generated === 'requirements'
+					? t
+					: { ...t, steps: [requirementsStep(model, t, profile), ...t.steps] }
+			)
 		: authored;
 	if (!model.plan?.steps?.length || withReqs.some((t) => t.id === PLAN_TOUR_ID)) return withReqs;
 	const pt = planTour({ views: model.views, elements: model.elements ?? [], relationships: model.relationships, plan: model.plan }, profile);

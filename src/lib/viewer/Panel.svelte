@@ -11,6 +11,8 @@
 		comments = [],
 		onselect,
 		onopenplan,
+		ontogglecollapse,
+		onexpandcontainers,
 		isReqOn,
 		ontogglereq,
 		onaddcomment,
@@ -25,6 +27,8 @@
 		comments?: Comment[];
 		onselect: (id: string | undefined) => void;
 		onopenplan?: (targetId?: string) => void;
+		ontogglecollapse?: (containerId: string) => void;
+		onexpandcontainers?: (containerIds: string[], selectId?: string) => void;
 		isReqOn?: (id: string) => boolean;
 		ontogglereq?: (id: string) => void;
 		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
@@ -39,7 +43,21 @@
 	const profile = $derived(scene.profile);
 	const node = $derived(diagram.nodes.find((n) => n.id === id) ?? diagram.frames.find((f) => f.id === id));
 	const edge = $derived(diagram.edges.find((e) => e.id === id));
-	const notes = $derived(diagram.notes.filter((n) => n.note.on === id));
+	const bundle = $derived(edge?.bundle);
+	const notes = $derived.by(() => {
+		const targets = new Set<string>([id]);
+		if (node?.collapsed && node.collapsedSummary) {
+			for (const hid of node.collapsedSummary.hiddenIds) targets.add(hid);
+		}
+		if (bundle) {
+			for (const r of bundle.relationships) targets.add(r.id);
+		}
+		return diagram.notes.filter((n) => {
+			if (!n.note.on) return false;
+			if (targets.has(n.note.on)) return true;
+			return scene.targetMap.get(n.note.on) === id;
+		});
+	});
 	const list = (x: string | string[] | undefined) => (x === undefined ? [] : Array.isArray(x) ? x : [x]);
 	const title = (eid: string) => scene.elementsById.get(eid)?.title ?? eid;
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
@@ -54,17 +72,36 @@
 	};
 	const reqs = $derived(new Map((scene.model.requirements ?? []).map((r) => [r.id, r])));
 	const satisfies = $derived((node?.el?.satisfies ?? edge?.rel.satisfies ?? []).map((rid) => ({ id: rid, title: reqs.get(rid)?.title ?? '' })));
-	const contract = $derived(edge?.rel.contract ? scene.model.contracts?.find((c) => c.id === edge!.rel.contract) : undefined);
-	const planSteps = $derived(stepsForItem(scene.model.plan, id));
+	const contract = $derived(
+		!bundle || bundle.relationships.length <= 1
+			? (edge?.rel.contract ? scene.model.contracts?.find((c) => c.id === edge!.rel.contract) : undefined)
+			: undefined
+	);
+	const planSteps = $derived(
+		bundle
+			? [...new Map(bundle.relationships.flatMap((r) => stepsForItem(scene.model.plan, r.id)).map((s) => [s.id, s])).values()]
+			: stepsForItem(scene.model.plan, id)
+	);
 	const relatedTests = $derived(
-		contract ? testsForTarget(scene.model.plan, contract.id) : []
+		bundle
+			? [
+					...new Map(
+						bundle.relationships
+							.flatMap((r) => (r.contract ? testsForTarget(scene.model.plan, r.contract) : []))
+							.map((t) => [t.id, t])
+					).values()
+				]
+			: contract
+				? testsForTarget(scene.model.plan, contract.id)
+				: []
 	);
 	const canComment = $derived(!!(onaddcomment && onreplycomment && onresolvecomment && onreopencomment && ondeletecomment));
+	const isMultiBundle = $derived(!!bundle && bundle.relationships.length > 1);
 	const commentTarget: CommentTarget | undefined = $derived(
 		node?.el
 			? { kind: 'element', id: node.el.id }
-			: edge
-				? { kind: 'relationship', id: edge.id }
+			: edge && !isMultiBundle
+				? { kind: 'relationship', id: bundle?.relationships[0]?.id ?? edge.id }
 				: undefined
 	);
 	const commentTargetLabel = $derived(
@@ -74,6 +111,12 @@
 				? (edge.rel.label ?? `${title(edge.rel.from)} → ${title(edge.rel.to)}`)
 				: id
 	);
+	const contractFor = (cid: string | undefined) => (cid ? scene.model.contracts?.find((c) => c.id === cid) : undefined);
+	const expandButtonLabel = $derived.by(() => {
+		if (!bundle?.collapsedContainers.length) return 'Expand containers';
+		if (bundle.collapsedContainers.length === 1) return `Expand ${title(bundle.collapsedContainers[0])}`;
+		return `Expand containers (${bundle.collapsedContainers.length})`;
+	});
 </script>
 
 <aside class="panel">
@@ -84,6 +127,50 @@
 		{#if isDropped(e)}<p class="dropped">Dropped: only the earlier version has this.</p>{/if}
 		<h2>{e.title}</h2>
 		{#if e.subtitle}<p class="sub">{e.subtitle}</p>{/if}
+		{#if e.changeSummary}
+			<div class="change-summary">
+				<span class="cs-label">Δ What changes</span>
+				<p>{e.changeSummary}</p>
+			</div>
+		{/if}
+
+		{#if node.collapsed && node.collapsedSummary}
+			{@const sum = node.collapsedSummary}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">
+					<strong>Collapsed container</strong> · {sum.hiddenCount} hidden element{sum.hiddenCount === 1 ? '' : 's'}{#if sum.internalEdgeCount > 0} · {sum.internalEdgeCount} internal link{sum.internalEdgeCount === 1 ? '' : 's'}{/if}
+				</div>
+				{#if ontogglecollapse}
+					<button class="expand-btn" onclick={() => ontogglecollapse(node.id)}>▸ Expand container</button>
+				{/if}
+			</div>
+			{#if sum.directChildIds.length}
+				<h3>Contains ({sum.hiddenCount})</h3>
+				<ul class="hidden-children">
+					{#each sum.directChildIds as cid (cid)}
+						{@const child = scene.elementsById.get(cid)}
+						{#if child}
+							{@const cs = changeStyle(profile, child.change)}
+							<li>
+								{#if onexpandcontainers}
+									<button class="child-link" onclick={() => onexpandcontainers([node.id], cid)}>
+										<span class="child-title">{child.title}</span>
+										{#if cs !== 'reused'}<span class="tag">{changeLabel(child.change)}</span>{/if}
+									</button>
+								{:else}
+									<span class="child-title">{child.title}</span>
+									{#if cs !== 'reused'}<span class="tag">{changeLabel(child.change)}</span>{/if}
+								{/if}
+							</li>
+						{/if}
+					{/each}
+				</ul>
+			{/if}
+		{:else if node.kind === 'frame' && node.collapsible && ontogglecollapse}
+			<div class="collapse-action-row">
+				<button class="collapse-btn-subtle" onclick={() => ontogglecollapse(node.id)}>▾ Collapse container</button>
+			</div>
+		{/if}
 
 		{#if e.pattern || e.pattern === null || e.bespoke !== undefined || e.patterns?.length}
 			<h3>Pattern</h3>
@@ -154,17 +241,92 @@
 				{#each e.implementedBy as iid (iid)}<li>{title(iid)}</li>{/each}
 			</ul>
 		{/if}
-	{:else if edge}
+	{:else if edge && bundle && bundle.relationships.length > 1}
 		{@const r = edge.rel}
 		{@const kind = profile.relationshipKinds[r.kind]}
 		{@const enf = r.enforcement ? profile.enforcement[r.enforcement] : undefined}
-		<p class="kind">{kind?.label ?? r.kind} · <span class="change {changeStyle(profile, r.change)}">{changeLabel(r.change)}</span></p>
-		{#if isDropped(r)}<p class="dropped">Dropped: only the earlier version has this.</p>{/if}
+		<p class="kind">Bundled connector · {bundle.relationships.length} relationships</p>
 		<h2>{r.label ?? `${title(r.from)} → ${title(r.to)}`}</h2>
 		<p class="route">
 			<button class="link" onclick={() => onselect(r.from)}>{title(r.from)}</button> →
 			<button class="link" onclick={() => onselect(r.to)}>{title(r.to)}</button>
 		</p>
+		{#if onexpandcontainers && bundle.collapsedContainers.length}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">Lifted across collapsed container{bundle.collapsedContainers.length === 1 ? '' : 's'}</div>
+				<button class="expand-btn" onclick={() => onexpandcontainers(bundle.collapsedContainers)}>{expandButtonLabel}</button>
+			</div>
+		{/if}
+		{#if enf}
+			<h3>Enforcement</h3>
+			<p><span class="swatch" style:background={enf.colour}></span><strong>{enf.label}</strong></p>
+			{#if enf.description}<p class="small muted">{enf.description}</p>{/if}
+		{:else if kind?.category === 'data'}
+			<p class="warn">Enforcement not stated.</p>
+		{/if}
+		<h3>Underlying relationships ({bundle.relationships.length})</h3>
+		<div class="bundle-list">
+			{#each bundle.relationships as br (br.id)}
+				{@const bKind = profile.relationshipKinds[br.kind]}
+				{@const bEnf = br.enforcement ? profile.enforcement[br.enforcement] : undefined}
+				{@const bContract = contractFor(br.contract)}
+				<div class="bundle-card">
+					<p class="kind">
+						{bKind?.label ?? br.kind} · <span class="change {changeStyle(profile, br.change)}">{changeLabel(br.change)}</span>
+					</p>
+					{#if br.label}<p class="bundle-title"><strong>{br.label}</strong></p>{/if}
+					<p class="small bundle-route">
+						<span>{title(br.from)}</span> → <span>{title(br.to)}</span>
+					</p>
+					{#if bEnf}
+						<p class="small"><span class="swatch" style:background={bEnf.colour}></span>{bEnf.label}</p>
+					{:else if bKind?.category === 'data'}
+						<p class="small warn">Enforcement not stated.</p>
+					{/if}
+					{#if list(br.details).length}
+						<ul class="small">
+							{#each list(br.details) as d, i (i)}<li>{d}</li>{/each}
+						</ul>
+					{/if}
+					{#if bContract}
+						<div class="bundle-contract">
+							<p class="small"><strong>Contract {diagram.contractTags.get(bContract.id) ?? ''} · {bContract.title ?? bContract.id}</strong></p>
+							<dl>
+								{#each Object.entries(bContract.clauses) as [k, v] (k)}
+									<dt>{k}</dt>
+									<dd class="small">{v}</dd>
+								{/each}
+							</dl>
+						</div>
+					{/if}
+					{#if br.divergence}
+						<p class="small warn">Divergence: {typeof br.divergence === 'string' ? br.divergence : `${br.divergence.id}${br.divergence.text ? ` — ${br.divergence.text}` : ''}`}</p>
+					{/if}
+				</div>
+			{/each}
+		</div>
+	{:else if edge}
+		{@const r = bundle?.relationships[0] ?? edge.rel}
+		{@const kind = profile.relationshipKinds[r.kind]}
+		{@const enf = r.enforcement ? profile.enforcement[r.enforcement] : undefined}
+		<p class="kind">{bundle?.lifted ? 'Lifted · ' : ''}{kind?.label ?? r.kind} · <span class="change {changeStyle(profile, r.change)}">{changeLabel(r.change)}</span></p>
+		{#if isDropped(r)}<p class="dropped">Dropped: only the earlier version has this.</p>{/if}
+		<h2>{r.label ?? `${title(r.from)} → ${title(r.to)}`}</h2>
+		<p class="route">
+			{#if bundle?.lifted}
+				<span>{title(r.from)}</span> → <span>{title(r.to)}</span>
+				<span class="muted small"> (shown on {title(edge.from)} → {title(edge.to)})</span>
+			{:else}
+				<button class="link" onclick={() => onselect(r.from)}>{title(r.from)}</button> →
+				<button class="link" onclick={() => onselect(r.to)}>{title(r.to)}</button>
+			{/if}
+		</p>
+		{#if bundle?.lifted && onexpandcontainers && bundle.collapsedContainers.length}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">Endpoint hidden inside collapsed container{bundle.collapsedContainers.length === 1 ? '' : 's'}</div>
+				<button class="expand-btn" onclick={() => onexpandcontainers(bundle.collapsedContainers, r.id)}>{expandButtonLabel}</button>
+			</div>
+		{/if}
 		{#if enf}
 			<h3>Enforcement</h3>
 			<p><span class="swatch" style:background={enf.colour}></span><strong>{enf.label}</strong></p>
@@ -244,6 +406,9 @@
 			<div class="note {n.note.kind ?? 'note'}">
 				<span class="disc">{n.num}</span>
 				<strong>{(n.note.kind ?? 'note').toUpperCase()}{n.note.title ? ` — ${n.note.title}` : ''}</strong>
+				{#if n.note.on && n.note.on !== id}
+					<span class="muted small"> (on {title(n.note.on)})</span>
+				{/if}
 				<p>{n.note.text}</p>
 			</div>
 		{/each}
@@ -308,6 +473,29 @@
 	.sub {
 		margin: 0;
 		color: #334155;
+	}
+	.change-summary {
+		margin: 10px 0 2px;
+		padding: 8px 10px;
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-left: 3px solid #475569;
+		border-radius: 4px;
+	}
+	.cs-label {
+		display: block;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #475569;
+		margin-bottom: 3px;
+	}
+	.change-summary p {
+		margin: 0;
+		font-size: 12.5px;
+		color: #0f172a;
+		line-height: 1.45;
 	}
 	ul {
 		margin: 0;
@@ -465,5 +653,107 @@
 	}
 	.plan-links li {
 		margin: 3px 0;
+	}
+	.collapse-banner {
+		margin: 10px 0 8px;
+		padding: 8px 10px;
+		background: #f8fafc;
+		border: 1px solid #cbd5e1;
+		border-radius: 5px;
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+	.collapse-banner-info {
+		font-size: 12px;
+		color: #334155;
+	}
+	.expand-btn {
+		align-self: flex-start;
+		border: 1px solid #2563eb;
+		background: #eff6ff;
+		color: #1d4ed8;
+		border-radius: 4px;
+		padding: 4px 10px;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.expand-btn:hover {
+		background: #dbeafe;
+	}
+	.collapse-action-row {
+		margin: 8px 0 4px;
+	}
+	.collapse-btn-subtle {
+		border: 1px solid #cbd5e1;
+		background: #f8fafc;
+		color: #334155;
+		border-radius: 4px;
+		padding: 3px 9px;
+		font: inherit;
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.collapse-btn-subtle:hover {
+		background: #e2e8f0;
+	}
+	.hidden-children {
+		list-style: none;
+		padding-left: 0;
+	}
+	.hidden-children li {
+		margin: 2px 0;
+	}
+	.child-link {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		gap: 4px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		padding: 3px 5px;
+		text-align: left;
+		font: inherit;
+		font-size: 12.5px;
+		color: #1e293b;
+		cursor: pointer;
+	}
+	.child-link:hover {
+		background: #f1f5f9;
+		border-color: #e2e8f0;
+	}
+	.child-title {
+		font-weight: 500;
+	}
+	.bundle-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.bundle-card {
+		border: 1px solid #e2e8f0;
+		border-radius: 4px;
+		padding: 8px 10px;
+		background: #ffffff;
+	}
+	.bundle-title {
+		margin: 2px 0 2px;
+		font-size: 13px;
+	}
+	.bundle-route {
+		margin: 2px 0 4px;
+		color: #475569;
+	}
+	.bundle-contract {
+		margin-top: 6px;
+		padding-top: 6px;
+		border-top: 1px solid #e2e8f0;
+	}
+	.bundle-contract p {
+		margin: 0 0 4px;
 	}
 </style>

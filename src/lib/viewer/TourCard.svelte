@@ -169,6 +169,15 @@
 		return t.title;
 	}
 
+	function tourOptionLabel(t: Tour): string {
+		const base = tourTabLabel(t);
+		const tag = t.audience ? ` [${t.audience}]` : '';
+		return `${base}${tag} (${t.steps.length})`;
+	}
+
+	const designTours = $derived(allTours.filter((t) => t.generated !== 'plan'));
+	const planTours = $derived(allTours.filter((t) => t.generated === 'plan'));
+
 	function jumpToPlanStep(stepId: string) {
 		onhoverids?.(undefined);
 		const idx = tour.steps.findIndex((s) => s.id === stepId);
@@ -213,11 +222,14 @@
 					<button class="text" onclick={onexit} aria-label="Exit tour">Exit</button>
 				</span>
 			{:else}
-				<span class="label">{isPlanTour ? 'PLAN TOUR' : 'TOUR'} · {tour.title}</span>
+				<span class="label">
+					{isPlanTour ? 'PLAN TOUR' : 'TOUR'} · {tour.title}
+					{#if tour.audience}<span class="aud-pill">{tour.audience}</span>{/if}
+				</span>
 				<button class="x" onclick={onexit} aria-label="Exit tour" title="Exit tour (Esc)">×</button>
 			{/if}
 		</div>
-		{#if allTours.length > 1 && onswitchtour}
+		{#if allTours.length === 2 && onswitchtour}
 			<div class="tour-switcher" role="tablist" aria-label="Switch tour">
 				{#each allTours as t (t.id)}
 					<button
@@ -232,6 +244,35 @@
 						}}
 					>{tourTabLabel(t)}</button>
 				{/each}
+			</div>
+		{:else if allTours.length > 2 && onswitchtour}
+			<div class="tour-select-wrap">
+				<select
+					class="tour-select"
+					aria-label="Switch tour"
+					value={tour.id}
+					onchange={(e) => {
+						const nextId = e.currentTarget.value;
+						if (nextId && nextId !== tour.id) onswitchtour(nextId);
+					}}
+				>
+					{#if designTours.length && planTours.length}
+						<optgroup label="Design tours">
+							{#each designTours as t (t.id)}
+								<option value={t.id}>{tourOptionLabel(t)}</option>
+							{/each}
+						</optgroup>
+						<optgroup label="Plan tour">
+							{#each planTours as t (t.id)}
+								<option value={t.id}>{tourOptionLabel(t)}</option>
+							{/each}
+						</optgroup>
+					{:else}
+						{#each allTours as t (t.id)}
+							<option value={t.id}>{tourOptionLabel(t)}</option>
+						{/each}
+					{/if}
+				</select>
 			</div>
 		{/if}
 		<div class="nav">
@@ -1160,6 +1201,42 @@
 	}
 	.switch-btn.on.plan {
 		color: #0f766e;
+	}
+	.aud-pill {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: #eff6ff;
+		border: 1px solid #bfdbfe;
+		color: #1d4ed8;
+		font-size: 9.5px;
+		font-weight: 700;
+		letter-spacing: 0.03em;
+		text-transform: none;
+		vertical-align: middle;
+	}
+	.tour-select-wrap {
+		margin: 8px 0 4px;
+	}
+	.tour-select {
+		width: 100%;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 600;
+		color: #0f172a;
+		background: #fff;
+		border: 1px solid #cbd5e1;
+		border-radius: 6px;
+		padding: 5px 8px;
+		cursor: pointer;
+	}
+	.tour-select:hover {
+		border-color: #93c5fd;
+	}
+	.tour-select:focus {
+		outline: 2px solid #93c5fd;
+		outline-offset: 1px;
 	}
 	.count {
 		display: flex;

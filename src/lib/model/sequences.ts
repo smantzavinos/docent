@@ -11,6 +11,7 @@ import type {
 	SequenceParticipantRef,
 	Severity
 } from './types.js';
+import { elementAncestors, resolveCollapseSpec } from './collapse.js';
 
 /**
  * Sequence diagram helpers and semantic validation.
@@ -143,6 +144,36 @@ export function sequenceTargetView(model: Model, sequence: Sequence): string | u
 	return model.views.find((v) => v.kind === 'engineering')?.id ?? model.views[0]?.id;
 }
 
+/** Container element ids that are strict ancestors of at least one participant in `sequence`. */
+export function collapsibleSequenceContainers(
+	model: Model,
+	profile: Profile,
+	sequence: Sequence
+): Set<string> {
+	const byId = new Map(model.elements.map((e) => [e.id, e]));
+	const participants = resolveParticipants(sequence, model, profile);
+	const out = new Set<string>();
+	for (const p of participants) {
+		for (const anc of elementAncestors(p.id, byId)) {
+			const ancEl = byId.get(anc);
+			if (ancEl && profile.elementKinds[ancEl.kind]?.role !== 'library') out.add(anc);
+		}
+	}
+	return out;
+}
+
+/** Default collapsed container ids for a sequence diagram. */
+export function resolveSequenceCollapsed(
+	model: Model,
+	profile: Profile,
+	sequence: Sequence,
+	collapsible?: ReadonlySet<string>
+): Set<string> {
+	const c = collapsible ?? collapsibleSequenceContainers(model, profile, sequence);
+	const byId = new Map(model.elements.map((e) => [e.id, e]));
+	return resolveCollapseSpec(sequence.collapsed, sequence.expanded, c, byId);
+}
+
 /** Validate all sequences in a model: references, consistency with linked relationships, and lint rules. */
 export function validateSequences(model: Model, profile: Profile): SequenceDiagnostic[] {
 	const sequences = model.sequences ?? [];
@@ -271,6 +302,17 @@ export function validateSequences(model: Model, profile: Profile): SequenceDiagn
 			});
 		};
 		checkItems(seq.steps, `${sat}.steps`);
+
+		const seqCollapsible = collapsibleSequenceContainers(model, profile, seq);
+		const checkSeqCollapse = (ref: string, field: 'collapsed' | 'expanded') => {
+			if (!elements.has(ref)) {
+				err('unknown-ref', `sequence "${seq.id}" ${field} references unknown element "${ref}"`, sat);
+			} else if (!seqCollapsible.has(ref)) {
+				lint('warning', 'collapse-not-collapsible', `sequence "${seq.id}" ${field} lists "${ref}", which has no child participants in this sequence`, sat);
+			}
+		};
+		if (Array.isArray(seq.collapsed)) for (const ref of seq.collapsed) checkSeqCollapse(ref, 'collapsed');
+		for (const ref of seq.expanded ?? []) checkSeqCollapse(ref, 'expanded');
 	}
 
 	return out;

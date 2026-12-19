@@ -127,8 +127,11 @@ export const defaultProfile: Profile = {
 		missingPattern: 'warning',
 		unlinkedSequenceMessage: 'warning',
 		requirementCoverage: 'warning',
+		missingChangeSummary: 'off',
+		patternNaming: 'warning',
 		titleMaxChars: 40,
 		subtitleMaxChars: 64,
+		changeSummaryMaxChars: 96,
 		labelMaxChars: 40,
 		requirementMaxChars: 120
 	},

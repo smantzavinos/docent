@@ -11,8 +11,8 @@ import type { Model, PlanTestLayer, ProfileInput } from '../model/types.js';
 import { buildTestManifest, formatTestManifestMarkdown } from '../model/trace.js';
 import { renderView } from '../render/page.js';
 import { renderSequence } from '../render/sequence.js';
-import { exportTour } from '../render/tour-export.js';
-import { tourCoverage } from '../model/tours.js';
+import { exportTour, exportToursIndex } from '../render/tour-export.js';
+import { tourCoverage, unionTourCoverage } from '../model/tours.js';
 import {
 	buildRequirementsManifest,
 	durableMutations,
@@ -276,6 +276,17 @@ async function main(argv: string[]): Promise<number> {
 				console.error(
 					`plan: ${p.steps?.length ?? 0} step(s) in ${waves.length} wave(s), ${p.artifacts?.length ?? 0} artifact(s), ${p.tests?.length ?? 0} test(s), ${p.gates?.length ?? 0} gate(s)`
 				);
+			}
+			const authoredTours = result.model.tours ?? [];
+			if (authoredTours.length) {
+				if (authoredTours.length === 1 && authoredTours[0].scope !== 'focused') {
+					const cov = tourCoverage(result.model, result.profile, authoredTours[0]);
+					console.error(`tours: 1 tour ("${authoredTours[0].id}") — coverage ${cov.items.length - cov.uncovered.length}/${cov.items.length} review item(s)`);
+				} else {
+					const union = unionTourCoverage(result.model, result.profile, authoredTours);
+					const labels = authoredTours.map((t) => `${t.id}${t.audience ? ` [${t.audience}]` : ''}`).join(', ');
+					console.error(`tours: ${authoredTours.length} tour(s) (${labels}) — union coverage ${union.items.length - union.uncovered.length}/${union.items.length} review item(s)`);
+				}
 			}
 			const allComments = result.model.comments ?? [];
 			if (allComments.length) {
@@ -775,6 +786,8 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 		console.error(`${file}: no ${typeof wanted === 'string' ? `tour "${wanted}"` : 'tours'} in the model`);
 		return 1;
 	}
+	const authoredAll = model.tours ?? [];
+	const multiOrFocused = authoredAll.length > 1 || authoredAll.some((t) => t.scope === 'focused');
 	let uncovered = 0;
 	for (const tour of tours) {
 		if (tour.generated === 'plan') {
@@ -782,17 +795,31 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 			console.error(`plan tour ("${tour.id}"): ${model.plan?.steps?.length ?? 0} step(s) in ${waves.length} wave(s)`);
 			continue;
 		}
-		const authored = (model.tours ?? []).find((t) => t.id === tour.id) ?? tour;
+		const authored = authoredAll.find((t) => t.id === tour.id) ?? tour;
 		const cov = tourCoverage(model, result.profile, authored);
-		uncovered += cov.uncovered.length;
-		console.error(`coverage (tour "${tour.id}"): ${cov.items.length - cov.uncovered.length}/${cov.items.length} review items pointed at${cov.uncovered.length ? ` — uncovered: ${cov.uncovered.map((u) => u.id).join(', ')}` : ''}`);
+		const coveredCount = cov.items.length - cov.uncovered.length;
+		const requiresFull = !multiOrFocused || authored.scope === 'full';
+		if (requiresFull) {
+			uncovered += cov.uncovered.length;
+			console.error(`coverage (tour "${tour.id}"): ${coveredCount}/${cov.items.length} review items pointed at${cov.uncovered.length ? ` — uncovered: ${cov.uncovered.map((u) => u.id).join(', ')}` : ''}`);
+		} else {
+			const tag = authored.audience ? ` [${authored.audience}]` : authored.scope === 'focused' ? ' [focused]' : '';
+			console.error(`tour "${tour.id}"${tag}: ${coveredCount}/${cov.items.length} review items pointed at (${tour.steps.length} step(s))`);
+		}
+	}
+	if (multiOrFocused && typeof wanted !== 'string' && authoredAll.some((t) => t.scope !== 'full')) {
+		const union = unionTourCoverage(model, result.profile, authoredAll);
+		uncovered += union.uncovered.length;
+		console.error(
+			`coverage (union across ${authoredAll.length} tour(s)): ${union.items.length - union.uncovered.length}/${union.items.length} review items pointed at${union.uncovered.length ? ` — uncovered: ${union.uncovered.map((u) => u.id).join(', ')}` : ''}`
+		);
 	}
 	const reqs = model.requirements ?? [];
 	if (reqs.length && tours.some((t) => t.generated !== 'plan')) {
 		const derived = reqs.filter(isDerived).length;
 		const unmet = unaddressedRequirements(model, result.profile);
 		console.error(
-			`requirements: ${reqs.length} (${derived} derived), shown first in each tour${unmet.length ? ` — met by no step: ${unmet.map((r) => r.id).join(', ')}` : ''}`
+			`requirements: ${reqs.length} (${derived} derived)${unmet.length ? ` — met by no step: ${unmet.map((r) => r.id).join(', ')}` : ''}`
 		);
 		if ((result.profile.rules?.requirementCoverage ?? 'warning') !== 'off') uncovered += unmet.length;
 	}
@@ -802,7 +829,7 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 		const dir = tours.length > 1 ? resolve(root, tour.id) : root;
 		mkdirSync(dir, { recursive: true });
 		for (const f of readdirSync(dir)) if (/^\d{2}-.*\.(svg|png)$/.test(f)) rmSync(resolve(dir, f));
-		const ex = await exportTour(model, result.profile, tour);
+		const ex = await exportTour(model, result.profile, tour, tours.length > 1 ? { indexHref: '../index.html' } : undefined);
 		for (const s of ex.steps) {
 			const out = resolve(dir, s.file);
 			writeFileSync(out, s.svg);
@@ -812,6 +839,13 @@ async function writeTours(file: string, result: ReturnType<typeof check>, flags:
 		writeFileSync(resolve(dir, 'index.html'), ex.html);
 		writeFileSync(resolve(dir, 'tour.md'), ex.markdown);
 		console.error(`wrote ${resolve(dir, 'index.html')}, tour.md`);
+	}
+	if (tours.length > 1) {
+		mkdirSync(root, { recursive: true });
+		const idx = exportToursIndex(model, tours);
+		writeFileSync(resolve(root, 'index.html'), idx.html);
+		writeFileSync(resolve(root, 'tour.md'), idx.markdown);
+		console.error(`wrote ${resolve(root, 'index.html')}, tour.md (index of ${tours.length} tours)`);
 	}
 	return uncovered && flags.has('strict') ? 1 : 0;
 }

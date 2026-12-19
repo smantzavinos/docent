@@ -5,7 +5,7 @@ import { stepFilter } from '../viewer/tour.js';
 import { buildDiagram } from './diagram.js';
 import { FAVICON_DATA_URI } from './favicon.js';
 import { pathBadge, pathMarks, staticBadgeScale, stepBounds, TOUR, viewerBadgeScale } from './tour.js';
-import { exportTour } from './tour-export.js';
+import { exportTour, exportToursIndex } from './tour-export.js';
 
 async function example(name: string) {
 	const { model, profile } = loadExample(name);
@@ -79,5 +79,25 @@ describe('tour rendering', () => {
 		const total = model.notes!.length;
 		expect(dimmed(ex.steps[noNotes].svg)).toBe(total);
 		expect(dimmed(ex.steps[withNotes].svg)).toBe(total - 1);
+	});
+
+	it('renders audience badges, index back-link, and a multi-tour index page', async () => {
+		const { model, profile } = await example('paged-reads');
+		const focused = { ...structuredClone(model.tours![0]), id: 'engine', title: 'Engine Deep Dive', scope: 'focused' as const, audience: 'Engine', summary: 'Paging internals.' };
+		const planT = { id: 'plan', title: 'Implementation Plan', summary: 'Wave-by-wave rollout.', generated: 'plan' as const, steps: [focused.steps[0]] };
+		const ex = await exportTour(model, profile, focused, { indexHref: '../index.html' });
+		expect(ex.html).toContain('href="../index.html"');
+		expect(ex.html).toContain('class="aud">Engine<');
+		expect(ex.markdown).toContain('(Engine · focused)');
+
+		const idx = exportToursIndex(model, [focused, planT]);
+		expect(idx.html).toContain('Design tours');
+		expect(idx.html).toContain('Implementation plan');
+		expect(idx.html).toContain('href="engine/index.html"');
+		expect(idx.html).toContain('href="plan/index.html"');
+		expect(idx.html).toContain('Engine');
+		expect(idx.html).toContain('Paging internals.');
+		expect(idx.markdown).toContain('[**Engine Deep Dive**](engine/tour.md)');
+		expect(idx.markdown).toContain('[**Implementation Plan**](plan/tour.md)');
 	});
 });
