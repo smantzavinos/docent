@@ -16,7 +16,7 @@ export { buildLegend, renderLegendSvg, type Legend, type LegendItem, type Legend
 export { placeLabels } from './render/labels.js';
 export { renderAppendix, requirementsCard } from './render/page.js';
 export * from './viewer/state.js';
-export { validateTours, tourCoverage, toursCoverage, stepCovers, stepLit, type TourCoverage, type CoverageItem } from './model/tours.js';
+export { validateTours, tourCoverage, toursCoverage, unionTourCoverage, stepCovers, stepLit, type TourCoverage, type UnionTourCoverage, type CoverageItem } from './model/tours.js';
 export {
 	REQUIREMENTS_STEP_ID,
 	REQUIREMENT_KINDS,
@@ -41,6 +41,7 @@ export {
 	requirementsIntro,
 	requirementsMarkdown,
 	requirementsStep,
+	tourIncludesRequirementsStep,
 	reviewTours,
 	stepRequirements,
 	unaddressedRequirements,
@@ -206,6 +207,6 @@ export {
 	type TimelineParticipant,
 	type TimelineRow
 } from './viewer/sequence-timeline.js';
-export { exportTour, type TourExport } from './render/tour-export.js';
+export { exportTour, exportToursIndex, type TourExport, type TourExportOptions, type ToursIndexExport } from './render/tour-export.js';
 export { diffModels, filterDiff, describeField, ASPECT_NAMES, type Aspect, type Difference, type FieldDifference, type ModelDiff, type ItemKind, type DeltaKind } from './model/diff.js';
 export { differenceModel, DIFFERENCE_TOUR } from './model/diff-tour.js';

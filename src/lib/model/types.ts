@@ -346,6 +346,18 @@ export interface Tour {
 	id: string;
 	title: string;
 	summary?: string;
+	/**
+	 * `"full"` requires this tour on its own to cover every review item; `"focused"` scopes it to a
+	 * subset of the design (validated via union coverage across all authored tours).
+	 */
+	scope?: 'full' | 'focused';
+	/** Short reviewer/subsystem tag shown in tour switchers and index pages (e.g. "Overview", "Frontend"). */
+	audience?: string;
+	/**
+	 * Whether docent prepends the generated requirements step when `model.requirements` is non-empty.
+	 * Defaults to `true` for full/single/first tours and `false` for additional `scope: "focused"` tours.
+	 */
+	includeRequirementsStep?: boolean;
 	steps: TourStep[];
 	/**
 	 * Written by the tool only: `plan` marks the tour docent synthesizes from `model.plan`.

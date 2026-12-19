@@ -173,6 +173,8 @@
 	let bodyWidth = $state(typeof window === 'undefined' ? 1280 : window.innerWidth);
 	let dockedSeqWidth = $state(0);
 	let menuOpen = $state(false);
+	/** Which top-bar dropdown popover is currently open (mutually exclusive). */
+	let openPopover: 'tours' | 'file' | 'sequences' | undefined = $state();
 	/** The step card in the compact layout, which floats over the diagram. */
 	let card: 'open' | 'collapsed' | 'hidden' = $state('open');
 	let notesOpen = $state(false);
@@ -203,6 +205,8 @@
 	const liveCommentsEnabled = $derived(!!commentsApi && !exampleId);
 	// every authored tour starts with requirements; models with plan.steps also get an auto-generated Plan tour
 	const tours = $derived(checked?.model ? reviewTours(checked.model, checked.profile) : []);
+	const designTours = $derived(tours.filter((t) => t.generated !== 'plan'));
+	const planTours = $derived(tours.filter((t) => t.generated === 'plan'));
 	const reqSatisfiedCounts = $derived(
 		checked?.model ? new Map([...satisfiedBy(checked.model).entries()].map(([id, items]) => [id, items.length])) : new Map<string, number>()
 	);
@@ -1338,10 +1342,23 @@
 		if (target) applyStep(startTour(target));
 	}
 
+	function tourShortName(t: (typeof tours)[number]): string {
+		if (t.generated === 'plan') return 'Plan tour';
+		if (t.id === 'review' && tours.some((x) => x.generated === 'plan')) return 'Design tour';
+		return t.title;
+	}
+
 	function tourButtonLabel(t: (typeof tours)[number]): string {
 		if (tours.length === 1) return tourState?.tour === t.id ? '■ Exit tour' : '▶ Tour';
-		const name = t.generated === 'plan' ? 'Plan tour' : t.id === 'review' && tours.some((x) => x.generated === 'plan') ? 'Design tour' : t.title;
+		const name = tourShortName(t);
 		return tourState?.tour === t.id ? `■ ${name}` : `▶ ${name}`;
+	}
+
+	function onWindowClick(e: MouseEvent) {
+		if (!openPopover) return;
+		const target = e.target as Element | null;
+		if (target && target.closest('.popover-anchor')) return;
+		openPopover = undefined;
 	}
 
 	function exitTour() {
@@ -1359,6 +1376,11 @@
 	}
 
 	function onKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && openPopover) {
+			e.preventDefault();
+			openPopover = undefined;
+			return;
+		}
 		const t = e.target as HTMLElement | null;
 		if (t && (t.closest('input, select, textarea') || t.isContentEditable)) return;
 		if (!compact && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -1540,7 +1562,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onclick={onWindowClick} />
 
 {#snippet side(d: Diagram)}
 	<div class="title">
@@ -1708,16 +1730,86 @@
 	{#if tours.length === 1}
 		<button class="tour-btn" class:plan={tours[0].generated === 'plan'} class:on={!!tourState} onclick={() => toggleTour(tours[0].id)} title={tourState ? 'Exit the guided tour (Esc)' : (tours[0].summary ?? tours[0].title)}>{tourButtonLabel(tours[0])}</button>
 	{:else if tours.length > 1}
-		<div class="tour-group" role="group" aria-label="Guided tours">
-			{#each tours as t (t.id)}
-				<button
-					class="tour-btn"
-					class:plan={t.generated === 'plan'}
-					class:on={tourState?.tour === t.id}
-					onclick={() => toggleTour(t.id)}
-					title={tourState?.tour === t.id ? `Exit ${t.title} (Esc)` : (t.summary ?? t.title)}
-				>{tourButtonLabel(t)}</button>
-			{/each}
+		<div class="popover-anchor">
+			<button
+				type="button"
+				class="tour-btn"
+				class:plan={active?.tour.generated === 'plan'}
+				class:on={!!active}
+				aria-haspopup="menu"
+				aria-expanded={openPopover === 'tours'}
+				onclick={() => (openPopover = openPopover === 'tours' ? undefined : 'tours')}
+				title={active ? `Active tour: ${active.tour.title} — click to switch or exit` : 'Choose a guided tour'}
+			>
+				▶ {active ? tourShortName(active.tour) : 'Tours'} <span class="caret" aria-hidden="true">▾</span>
+			</button>
+			{#if openPopover === 'tours'}
+				<div class="popover tours-popover" role="menu" aria-label="Guided tours">
+					{#if designTours.length}
+						{#if planTours.length}<div class="pop-heading">Design tours</div>{/if}
+						{#each designTours as t (t.id)}
+							<button
+								type="button"
+								role="menuitem"
+								class="pop-item tour-item"
+								class:active={tourState?.tour === t.id}
+								onclick={() => {
+									openPopover = undefined;
+									if (tourState?.tour !== t.id) switchTour(t.id);
+								}}
+							>
+								<span class="ti-row">
+									<strong class="ti-title">{t.title}</strong>
+									<span class="ti-steps">{t.steps.length} step{t.steps.length === 1 ? '' : 's'}</span>
+								</span>
+								{#if t.audience || tourState?.tour === t.id}
+									<span class="ti-tags">
+										{#if t.audience}<span class="ti-aud">{t.audience}</span>{/if}
+										{#if tourState?.tour === t.id}<span class="ti-cur">Active</span>{/if}
+									</span>
+								{/if}
+								{#if t.summary}<span class="ti-summary">{t.summary}</span>{/if}
+							</button>
+						{/each}
+					{/if}
+					{#if planTours.length}
+						{#if designTours.length}<div class="pop-div"></div><div class="pop-heading">Implementation plan</div>{/if}
+						{#each planTours as t (t.id)}
+							<button
+								type="button"
+								role="menuitem"
+								class="pop-item tour-item plan"
+								class:active={tourState?.tour === t.id}
+								onclick={() => {
+									openPopover = undefined;
+									if (tourState?.tour !== t.id) switchTour(t.id);
+								}}
+							>
+								<span class="ti-row">
+									<strong class="ti-title">{t.title}</strong>
+									<span class="ti-steps">{t.steps.length} step{t.steps.length === 1 ? '' : 's'}</span>
+								</span>
+								{#if tourState?.tour === t.id}
+									<span class="ti-tags"><span class="ti-cur plan">Active</span></span>
+								{/if}
+								{#if t.summary}<span class="ti-summary">{t.summary}</span>{/if}
+							</button>
+						{/each}
+					{/if}
+					{#if active}
+						<div class="pop-div"></div>
+						<button
+							type="button"
+							role="menuitem"
+							class="pop-item danger"
+							onclick={() => {
+								openPopover = undefined;
+								exitTour();
+							}}
+						>■ Exit tour</button>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -2443,10 +2535,130 @@
 		gap: 4px;
 		font-weight: 600;
 	}
-	.tour-group {
+	.popover-anchor {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+	}
+	.caret {
+		font-size: 10px;
+		opacity: 0.8;
+		margin-left: 2px;
+	}
+	.popover {
+		position: absolute;
+		top: calc(100% + 6px);
+		right: 0;
+		z-index: 60;
+		min-width: 240px;
+		max-width: 340px;
+		max-height: min(72vh, 460px);
+		overflow-y: auto;
+		padding: 6px;
+		background: #fff;
+		border: 1px solid #cbd5e1;
+		border-radius: 8px;
+		box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.tours-popover {
+		width: 300px;
+	}
+	.pop-heading {
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #64748b;
+		padding: 6px 8px 3px;
+	}
+	.pop-div {
+		height: 1px;
+		background: #e2e8f0;
+		margin: 4px 2px;
+	}
+	.pop-item {
+		width: 100%;
+		border: 0;
+		background: transparent;
+		text-align: left;
+		padding: 7px 9px;
+		border-radius: 6px;
+		font: inherit;
+		font-size: 12.5px;
+		color: #0f172a;
+		cursor: pointer;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.pop-item:hover {
+		background: #f1f5f9;
+	}
+	.pop-item.active {
+		background: #eff6ff;
+	}
+	.pop-item.plan.active {
+		background: #f0fdfa;
+	}
+	.pop-item.danger {
+		color: #b91c1c;
+		font-weight: 600;
+	}
+	.pop-item.danger:hover {
+		background: #fef2f2;
+	}
+	.ti-row {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.ti-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: #0f172a;
+	}
+	.ti-steps {
+		flex: none;
+		font-size: 11px;
+		color: #64748b;
+		font-weight: 500;
+	}
+	.ti-tags {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		flex-wrap: wrap;
+	}
+	.ti-aud {
+		font-size: 10.5px;
+		font-weight: 600;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: #eff6ff;
+		border: 1px solid #bfdbfe;
+		color: #1d4ed8;
+	}
+	.ti-cur {
+		font-size: 10.5px;
+		font-weight: 700;
+		color: #1d4ed8;
+	}
+	.ti-cur.plan {
+		color: #0f766e;
+	}
+	.ti-summary {
+		font-size: 11.5px;
+		color: #64748b;
+		line-height: 1.35;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 	}
 	.collapse-controls {
 		display: inline-flex;

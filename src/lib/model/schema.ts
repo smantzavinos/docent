@@ -294,6 +294,9 @@ export const modelSchema = {
 					id,
 					title: text,
 					summary: text,
+					scope: { enum: ['full', 'focused'] },
+					audience: text,
+					includeRequirementsStep: { type: 'boolean' },
 					steps: {
 						type: 'array',
 						minItems: 1,

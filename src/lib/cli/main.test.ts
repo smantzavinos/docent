@@ -347,11 +347,64 @@ describe('docent comments & requirements CLI', () => {
 		expect(appendix).toContain('Submit write request');
 		expect(appendix).toContain('E2E .webm video');
 
-		// Static tour export produces separate review/ and plan/ tours, and --tour plan works alone
+		// Static tour export produces separate review/ and plan/ tours + root index, and --tour plan works alone
 		const toursDir = join(dir, 'tours');
 		docent(['tour', modelPath, '--out', toursDir, '--strict']);
+		expect(readFileSync(join(toursDir, 'index.html'), 'utf8')).toContain('href="review/index.html"');
+		expect(readFileSync(join(toursDir, 'index.html'), 'utf8')).toContain('href="plan/index.html"');
+		expect(readFileSync(join(toursDir, 'tour.md'), 'utf8')).toContain('(review/tour.md)');
 		expect(readFileSync(join(toursDir, 'review', 'tour.md'), 'utf8')).toContain('#tour=review&step=s1');
+		expect(readFileSync(join(toursDir, 'review', 'index.html'), 'utf8')).toContain('href="../index.html"');
 		expect(readFileSync(join(toursDir, 'plan', 'tour.md'), 'utf8')).toContain('#tour=plan&step=S1');
+
+		// Multi-tour focused model passes --strict with union coverage and writes multi-tour index
+		const multiPath = join(dir, 'multi-tours.docent.json');
+		writeFileSync(
+			multiPath,
+			JSON.stringify(
+				{
+					schemaVersion: 1,
+					title: 'Multi-tour sample',
+					requirements: [{ id: 'R1', title: 'End-to-end flow' }],
+					views: [{ id: 'eng', kind: 'engineering', title: 'Engineering' }],
+					elements: [
+						{ id: 'ui', kind: 'component', title: 'UI', change: 'new', pattern: 'web/form-action', satisfies: ['R1'] },
+						{ id: 'api', kind: 'component', title: 'API', change: 'modified', pattern: 'api/mutation', satisfies: ['R1'] }
+					],
+					tours: [
+						{
+							id: 'frontend',
+							title: 'Frontend tour',
+							scope: 'focused',
+							audience: 'Frontend',
+							summary: 'UI changes only.',
+							steps: [{ id: 's-ui', title: 'UI', view: 'eng', select: 'ui', requirements: ['R1'] }]
+						},
+						{
+							id: 'backend',
+							title: 'Backend tour',
+							scope: 'focused',
+							audience: 'Backend',
+							summary: 'API changes only.',
+							steps: [{ id: 's-api', title: 'API', view: 'eng', select: 'api' }]
+						}
+					]
+				},
+				null,
+				'\t'
+			)
+		);
+		docent(['validate', multiPath, '--strict']);
+		const multiToursDir = join(dir, 'multi-tours-out');
+		docent(['tour', multiPath, '--out', multiToursDir, '--strict']);
+		const multiIdxHtml = readFileSync(join(multiToursDir, 'index.html'), 'utf8');
+		expect(multiIdxHtml).toContain('Frontend');
+		expect(multiIdxHtml).toContain('Backend');
+		expect(multiIdxHtml).toContain('href="frontend/index.html"');
+		expect(multiIdxHtml).toContain('href="backend/index.html"');
+		// First focused tour gets requirements step; additional focused tour omits it by default
+		expect(existsSync(join(multiToursDir, 'frontend', '01-requirements.svg'))).toBe(true);
+		expect(existsSync(join(multiToursDir, 'backend', '01-s-api.svg'))).toBe(true);
 
 		const planOnlyDir = join(dir, 'plan-tour');
 		docent(['tour', modelPath, '--tour', 'plan', '--out', planOnlyDir, '--strict']);
