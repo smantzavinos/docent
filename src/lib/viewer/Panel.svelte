@@ -127,6 +127,12 @@
 		{#if isDropped(e)}<p class="dropped">Dropped: only the earlier version has this.</p>{/if}
 		<h2>{e.title}</h2>
 		{#if e.subtitle}<p class="sub">{e.subtitle}</p>{/if}
+		{#if e.changeSummary}
+			<div class="change-summary">
+				<span class="cs-label">Δ What changes</span>
+				<p>{e.changeSummary}</p>
+			</div>
+		{/if}
 
 		{#if node.collapsed && node.collapsedSummary}
 			{@const sum = node.collapsedSummary}
@@ -467,6 +473,29 @@
 	.sub {
 		margin: 0;
 		color: #334155;
+	}
+	.change-summary {
+		margin: 10px 0 2px;
+		padding: 8px 10px;
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-left: 3px solid #475569;
+		border-radius: 4px;
+	}
+	.cs-label {
+		display: block;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: #475569;
+		margin-bottom: 3px;
+	}
+	.change-summary p {
+		margin: 0;
+		font-size: 12.5px;
+		color: #0f172a;
+		line-height: 1.45;
 	}
 	ul {
 		margin: 0;

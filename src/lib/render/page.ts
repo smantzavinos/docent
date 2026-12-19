@@ -242,6 +242,7 @@ export function renderAppendix(d: Diagram): string {
 		for (const [id, tag] of d.detailTags) {
 			const e = scene.elementsById.get(id)!;
 			lines.push(`### ${tag} · ${e.title}`, '');
+			if (e.changeSummary) lines.push(`- **What changes:** ${e.changeSummary}`);
 			for (const t of [...bespokeReasons(e), ...(Array.isArray(e.details) ? e.details : e.details ? [e.details] : [])]) lines.push(`- ${t}`);
 			lines.push('');
 		}

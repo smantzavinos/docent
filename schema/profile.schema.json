@@ -151,6 +151,29 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"naming": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"suffix": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"forbidden": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"hint": {
+								"type": "string"
+							}
+						}
 					}
 				}
 			}
@@ -559,10 +582,27 @@
 						"off"
 					]
 				},
+				"missingChangeSummary": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
+				"patternNaming": {
+					"enum": [
+						"error",
+						"warning",
+						"off"
+					]
+				},
 				"titleMaxChars": {
 					"type": "integer"
 				},
 				"subtitleMaxChars": {
+					"type": "integer"
+				},
+				"changeSummaryMaxChars": {
 					"type": "integer"
 				},
 				"labelMaxChars": {

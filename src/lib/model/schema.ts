@@ -38,7 +38,16 @@ const patternDef = {
 		colour,
 		catalog: text,
 		description: text,
-		code: { type: 'array', items: text }
+		code: { type: 'array', items: text },
+		naming: {
+			type: 'object',
+			additionalProperties: false,
+			properties: {
+				suffix: { type: 'array', minItems: 1, items: text },
+				forbidden: { type: 'array', minItems: 1, items: text },
+				hint: text
+			}
+		}
 	}
 };
 
@@ -152,6 +161,7 @@ export const modelSchema = {
 					parent: id,
 					title: text,
 					subtitle: text,
+					changeSummary: text,
 					details: textOrLines,
 					pattern: { anyOf: [text, { type: 'null' }] },
 					patternFit,
@@ -706,8 +716,11 @@ export const profileSchema = {
 				illegalTestTrace: severity,
 				planCoverage: severity,
 				testCoverage: severity,
+				missingChangeSummary: severity,
+				patternNaming: severity,
 				titleMaxChars: { type: 'integer' },
 				subtitleMaxChars: { type: 'integer' },
+				changeSummaryMaxChars: { type: 'integer' },
 				labelMaxChars: { type: 'integer' },
 				requirementMaxChars: { type: 'integer' }
 			}

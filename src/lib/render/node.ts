@@ -612,6 +612,8 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 					.join(' · ')
 			: undefined;
 
+	const changeSummaryText = e.changeSummary?.trim() ? `Δ ${e.changeSummary.trim()}` : undefined;
+
 	// --- width ---
 	const titleNatural = measure(e.title, T.nodeTitle, 's');
 	let width = Math.max(S.nodeMinW, Math.min(S.nodeMaxW, titleNatural + headerReserve));
@@ -622,6 +624,7 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	if (chipsNatural > width) width = Math.min(S.nodeMaxW, chipsNatural);
 	for (const c of [...chips, ...libs]) width = Math.max(width, Math.min(S.nodeMaxW + 40, c.width + left + pad));
 	if (e.subtitle) width = Math.max(width, Math.min(S.nodeMaxW, measure(e.subtitle, T.nodeSubtitle, 'r') + left + pad));
+	if (changeSummaryText) width = Math.max(width, Math.min(S.nodeMaxW, measure(changeSummaryText, 10.5, 'i') + left + pad + 12));
 	if (rollupLine) width = Math.max(width, Math.min(S.nodeMaxW, measure(rollupLine, 10.5, 'm') + left + pad));
 	for (const part of e.parts ?? []) {
 		const pp = part.pattern ? scene.patterns.get(part.pattern) : undefined;
@@ -641,6 +644,8 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	const labelH = id.label ? 14 : 0;
 	const headerH = Math.max(40, 10 + labelH + titleLines.length * TITLE_LH + 6);
 	const subtitleLines = e.subtitle ? wrap(e.subtitle, inner, T.nodeSubtitle, 'r', 2) : [];
+	const changeSummaryLines = changeSummaryText ? wrap(changeSummaryText, inner - 12, 10.5, 'i', 2) : [];
+	const changeSummaryH = changeSummaryLines.length ? changeSummaryLines.length * 14 + 8 : 0;
 	const chipLayout = layoutChips(chips, inner);
 	const libLayout = layoutChips(libs, inner);
 
@@ -664,6 +669,8 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 	let y = headerH + 8;
 	const subtitleY = y;
 	if (subtitleLines.length) y += 16 * subtitleLines.length + 2;
+	const changeSummaryY = y;
+	if (changeSummaryH) y += changeSummaryH + 5;
 	const chipsY = y;
 	if (chipLayout.height) y += chipLayout.height + S.rowGap + 1;
 	const partsY = y;
@@ -790,6 +797,11 @@ export function measureNode(n: SceneNode, scene: Scene, used: Used): Measured {
 		}
 		// body
 		subtitleLines.forEach((l, i) => out.push(text(left, subtitleY + 12 + i * 16, l, { size: T.nodeSubtitle, fill: st.body })));
+		if (changeSummaryLines.length) {
+			out.push(rect(left, changeSummaryY, inner, changeSummaryH, { rx: 3, fill: C.surface, stroke: C.hairline, 'stroke-width': 1 }));
+			out.push(rect(left, changeSummaryY, 2.5, changeSummaryH, { rx: 1, fill: C.slate }));
+			changeSummaryLines.forEach((l, i) => out.push(text(left + 8, changeSummaryY + 13 + i * 14, l, { size: 10.5, fill: C.graphite, italic: true })));
+		}
 		chipLayout.rows.forEach((row, i) => {
 			let cx = left;
 			for (const c of row) {

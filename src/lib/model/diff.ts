@@ -123,6 +123,7 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		parent: S,
 		title: T,
 		subtitle: T,
+		changeSummary: T,
 		details: T,
 		pattern: S,
 		patternFit: S,
@@ -177,7 +178,8 @@ export const ASPECTS: Record<ItemKind | Exclude<MemberKind, 'clause'>, PropertyT
 		colour: P,
 		catalog: T,
 		description: T,
-		code: C
+		code: C,
+		naming: S
 	},
 	scenario: { title: T },
 	// the requirement is its statement: rewording it or changing durability/target can change what the design must do (DECISIONS 87)

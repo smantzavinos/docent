@@ -95,6 +95,7 @@ Reviewers can click any element, connector, requirement, sequence message, or pl
 - **`parent`** nests the element. Structure is nesting; a reference is a connector. Don't chain siblings to imply a flow.
 - **`change`** is required on everything: `new`, `modified`, `reused` (unchanged context) or `removed`. Keep removed items in the model; they are drawn struck through.
 - **`title`** is at most 40 characters and **`subtitle`** at most 64. Longer text goes in `details`, which the viewer shows in the side panel.
+- **`changeSummary`** (optional, ≤ ~96 characters, configurable via `rules.changeSummaryMaxChars`) summarizes in one sentence how a `modified` element's responsibilities change. It renders as a compact `Δ` callout strip on the C4 card and prominently in the side panel. Profiles can require it on modified elements via `rules.missingChangeSummary` (default `off`).
 - **Data elements** can list `fields` and `indexes`, each with its own `change`. A `tie` joins two fields that must agree.
 - **`parts`** are grouped members with their own `pattern` (or `bespoke`), `patternFit` and `change`. Give a part or a tie an `id` when its title or its fields may change later (see Comparing two versions).
 - **Libraries** are elements of kind `library`. A component names the ones it uses in `libraries`.
@@ -192,7 +193,7 @@ A contract is `{ "id": "listContract", "title": "notes.list", "change": "new", "
 - **`focus`** lists what the reviewer must check first. It is drawn as a card at the top.
 - **`include`** and **`exclude`** take element ids and mean their whole subtrees. With neither, the view shows everything its kind allows.
 - **`omitRelationships`** hides repetitive connectors in this view. The model keeps them.
-- **`collapsed`** and **`expanded`** set the initial container collapse state for progressive disclosure (`"collapsed": "all"` or `["api", "db"]`, with optional `"expanded": ["web"]` when collapsing all). Collapsed containers render as compact cards (`▸ N`) with rolled-up change badges, risk chips, and callouts; internal connectors hide while cross-boundary connectors lift to the nearest visible ancestor and bundle parallel lifted edges without losing runtime vs. data enforcement channels or removed/dropped distinctions. Untouched direct connectors never bundle. Both static renders (`docent render`, `docent tour`) and the interactive viewer (`docent view`, `docent export`) honour these defaults; in the viewer, reviewers can toggle any container (`▸`/`▾`, double-click, or **Collapse all** / **Expand all** / **Reset**).
+- **`collapsed`** and **`expanded`** set the initial container collapse state for progressive disclosure (`"collapsed": "all"` or `["api", "db"]`, with optional `"expanded": ["web"]` when collapsing all). Collapsed containers render as compact cards (`▸ N`) with rolled-up change state (a container's own `new`, `modified`, `removed`, or `DROPPED` badge is always preserved; a live `reused` container with changed or dropped descendants rolls up to `MODIFIED`, never `NEW` or `DROPPED`, with a compact child-change breakdown line), risk chips, and callouts; internal connectors hide while cross-boundary connectors lift to the nearest visible ancestor and bundle parallel lifted edges without losing runtime vs. data enforcement channels or removed/dropped distinctions. Untouched direct connectors never bundle. Both static renders (`docent render`, `docent tour`) and the interactive viewer (`docent view`, `docent export`) honour these defaults; in the viewer, reviewers can toggle any container (`▸`/`▾`, double-click, or **Collapse all** / **Expand all** / **Reset** in the floating canvas HUD).
 
 ## Sequences
 
@@ -232,6 +233,14 @@ A sequence documents how data flows between containers and components over time.
 
 A tour is an ordered list of steps. Each step is a view plus what is lit, with a few sentences of narration in `body`.
 
+Large changes can split the review into **multiple focused tours** (for example, an architectural overview plus subsystem deep-dives):
+
+| Tour key | Does |
+|---|---|
+| `scope` | `"full"` (requires this tour alone to cover every review item) or `"focused"` (scoped to a subsystem/audience; validated via union coverage across all authored tours) |
+| `audience` | Short reviewer/subsystem badge shown in the viewer's `Tours ▾` dropdown, tour switcher, and static multi-tour index (e.g. `"Overview"`, `"Frontend"`, `"Engine"`) |
+| `includeRequirementsStep` | Whether docent prepends the generated `requirements` step when the model has requirements (defaults to `true` for full/single/first tour; defaults to `false` for additional `scope: "focused"` tours unless explicitly `true`) |
+
 | Step key | Does |
 |---|---|
 | `focus` | Spotlights elements or connectors. A frame lights everything inside it |
@@ -251,7 +260,7 @@ A tour is an ordered list of steps. Each step is a view plus what is lit, with a
 - `path` covers its connectors, their ends and the frames those ends sit in;
 - `notes` covers the note and what it is on.
 
-`highlight` and `onlyChanges` never count.
+`highlight` and `onlyChanges` never count. In a single-tour model, that tour must cover every review item on its own. In a multi-tour model (or one with `scope: "focused"` tours), any tour marked `scope: "full"` is validated individually, while focused tours are not flagged for out-of-scope items — instead **union coverage across all authored tours** verifies that every review item is covered by at least one step of at least one tour. `docent tour` generates a root `index.html` and `tour.md` linking all exported tours (including the auto-generated Plan tour when present).
 
 **Scenarios.** List what the change must make possible in the model's `scenarios`, by id and title only; the detail stays in the plan text. A step names the scenarios it walks in its own `scenarios`. A scenario that no step of any tour names is reported (`scenario-coverage`), so `validate --strict` fails until every scenario is shown.
 
@@ -298,7 +307,10 @@ docent code profile.docent.json      # do the patterns' reference implementation
 
 - **An element kind states its `category`:** `container` (holds others), `code`, `data` or `product` (a product concept). Leave it out for a kind that is none of these, such as a person or an external system.
 - **A pattern can name its reference implementation** in `code`, as code references.
+- **A pattern can declare element naming rules** in `naming`: `{ "suffix": ["Worker", "Actor"], "forbidden": ["Manager", "Helper"], "hint": "Name actors by the role they execute." }`. Checked by `rules.patternNaming` (default `warning`, code `pattern-naming`). An element whose title ends with an allowed `suffix` satisfies the convention and does not trigger `forbidden`.
 - **`rules.missingPattern`** sets how a new or modified code or data element with neither a pattern nor `bespoke` is reported: `warning` (default), `error` or `off`.
+- **`rules.missingChangeSummary`** (default `off`) reports `modified` elements that omit `changeSummary` (`missing-change-summary`). `rules.changeSummaryMaxChars` (default `96`) sets the text budget for `changeSummary`.
+- **`rules.patternNaming`** (default `warning`) enforces `PatternDef.naming` (`suffix` / `forbidden`) on non-removed elements using that pattern.
 - **`rules.requirementCoverage`** sets how `missing-requirements` and `requirement-coverage` are reported: `warning` (default), `error` or `off`.
 - **`rules.requirementHierarchy`** checks requirement `parent`/`parents` links against each profile category's `allowedParents` (parent cycles are always errors).
 - **`rules.illegalTestTrace`** (default `error`) blocks `plan.tests[].verifies` from tracing directly to a requirement category whose profile entry sets `"verifiable": false` (so intermediate levels decompose into child verifiable requirements).

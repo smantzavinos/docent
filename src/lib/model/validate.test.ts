@@ -364,3 +364,91 @@ describe('pattern reference implementations', () => {
 		expect(check(m).diagnostics.map((d) => `${d.code} ${d.at}`)).toEqual(['invalid-code-ref api/new-thing']);
 	});
 });
+
+describe('Element.changeSummary', () => {
+	const profile = (rules: object) => ({ profileVersion: 0, id: 'p', title: 'P', extends: 'default', rules });
+
+	it('is optional by default, enforces the ~96-char single-line text budget, and supports opt-in missingChangeSummary', () => {
+		// Default profile has missingChangeSummary: "off", so modified `app` produces no warning.
+		expect(codes(clone(base))).toEqual([]);
+
+		// Opt-in rule flags modified elements missing changeSummary (but not new/reused).
+		const warned = check(clone(base), profile({ missingChangeSummary: 'warning' })).diagnostics.filter((d) => d.code === 'missing-change-summary');
+		expect(warned.map((d) => `${d.severity}:${d.at}`)).toEqual(['warning:app']);
+
+		// Supplying changeSummary satisfies the opt-in rule.
+		const m = clone(base);
+		m.elements.find((e) => e.id === 'app')!.changeSummary = 'Routes writes through Service before persisting.';
+		expect(check(m, profile({ missingChangeSummary: 'error' })).diagnostics).toEqual([]);
+
+		// Over-budget or multiline changeSummary triggers text-budget.
+		const long = clone(base);
+		long.elements.find((e) => e.id === 'app')!.changeSummary = 'x'.repeat(97);
+		expect(codes(long)).toEqual(['text-budget']);
+		expect(codes(long, profile({ changeSummaryMaxChars: 120 }))).toEqual([]);
+
+		const multi = clone(base);
+		multi.elements.find((e) => e.id === 'app')!.changeSummary = 'First line\nSecond line';
+		expect(codes(multi)).toEqual(['text-budget']);
+	});
+});
+
+describe('PatternDef.naming', () => {
+	const namingProfile = (naming: object, rules?: object) => ({
+		profileVersion: 0,
+		id: 'p',
+		title: 'P',
+		extends: 'default',
+		patterns: {
+			'api/mutation': { label: 'mutation', family: 'api', naming }
+		},
+		...(rules ? { rules } : {})
+	});
+
+	it('checks suffix and forbidden terms, skips forbidden when an allowed suffix matches, and respects rule severity', () => {
+		const prof = namingProfile({
+			suffix: ['ServiceWorker', 'Mutation', 'Action'],
+			forbidden: ['Service', 'Manager', 'Helper'],
+			hint: 'Name mutations after the command they execute.'
+		});
+
+		// Title "Service" fails both suffix and forbidden -> emits 1 clear diagnostic mentioning forbidden, expected suffix, and hint
+		const bad = check(clone(base), prof).diagnostics.filter((d) => d.code === 'pattern-naming');
+		expect(bad).toHaveLength(1);
+		expect(bad[0].severity).toBe('warning');
+		expect(bad[0].at).toBe('svc');
+		expect(bad[0].message).toContain('forbidden term "Service"');
+		expect(bad[0].message).toContain('expected suffix: ServiceWorker, Mutation, Action');
+		expect(bad[0].message).toContain('Name mutations after the command they execute.');
+
+		// Matching an allowed suffix ("ServiceWorker") MUST NOT trigger forbidden ("Service")!
+		const allowed = clone(base);
+		allowed.elements.find((e) => e.id === 'svc')!.title = 'Sync ServiceWorker';
+		expect(check(allowed, prof).diagnostics.filter((d) => d.code === 'pattern-naming')).toEqual([]);
+
+		// Missing suffix with no forbidden word triggers suffix warning
+		const noSuffix = clone(base);
+		noSuffix.elements.find((e) => e.id === 'svc')!.title = 'Order Writer';
+		const noSuffixDiags = check(noSuffix, prof).diagnostics.filter((d) => d.code === 'pattern-naming');
+		expect(noSuffixDiags).toHaveLength(1);
+		expect(noSuffixDiags[0].message).toContain('does not end with an expected suffix');
+
+		// Word-boundary check avoids substring false positives (e.g. "Asset" does not trigger forbidden "Set")
+		const subProf = namingProfile({ forbidden: ['Set'] });
+		const asset = clone(base);
+		asset.elements.find((e) => e.id === 'svc')!.title = 'Asset Loader';
+		expect(check(asset, subProf).diagnostics.filter((d) => d.code === 'pattern-naming')).toEqual([]);
+
+		// Severity overrides ("error" and "off")
+		const errProf = namingProfile({ suffix: ['Mutation'] }, { patternNaming: 'error' });
+		expect(check(clone(base), errProf).diagnostics.filter((d) => d.code === 'pattern-naming')[0].severity).toBe('error');
+		const offProf = namingProfile({ suffix: ['Mutation'] }, { patternNaming: 'off' });
+		expect(check(clone(base), offProf).diagnostics.filter((d) => d.code === 'pattern-naming')).toEqual([]);
+
+		// Removed elements are not flagged for legacy naming
+		const removed = clone(base);
+		removed.elements.find((e) => e.id === 'svc')!.change = 'removed';
+		removed.relationships![0].change = 'removed';
+		expect(check(removed, prof).diagnostics.filter((d) => d.code === 'pattern-naming')).toEqual([]);
+	});
+});

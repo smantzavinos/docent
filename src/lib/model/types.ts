@@ -463,6 +463,8 @@ export interface Element {
 	title: string;
 	/** One line (≤ ~64 chars). */
 	subtitle?: string;
+	/** Concise one-sentence summary of how a modified element's responsibilities change (≤ ~96 chars). */
+	changeSummary?: string;
 	/** Long text: footnotes in static SVG, side panel in the viewer. */
 	details?: string | string[];
 	/** Pattern id from the profile catalog or `proposedPatterns`. `null` = deliberately no pattern. */
@@ -696,6 +698,15 @@ export interface PatternFamilyDef {
 	colour: string;
 }
 
+export interface PatternNamingRule {
+	/** Allowed title suffixes (case-insensitive, e.g. `["Page", "Store"]`). Matching an allowed suffix satisfies the rule and skips `forbidden`. */
+	suffix?: string[];
+	/** Disallowed words or phrases in element titles (e.g. `["Manager", "Helper"]`). */
+	forbidden?: string[];
+	/** Short guidance appended to `pattern-naming` lint warnings. */
+	hint?: string;
+}
+
 export interface PatternDef {
 	id: string;
 	label: string;
@@ -709,6 +720,8 @@ export interface PatternDef {
 	description?: string;
 	/** The pattern's reference implementation: code references, as on an element (`Element.code`). */
 	code?: string[];
+	/** Optional element title naming convention checked by `rules.patternNaming`. */
+	naming?: PatternNamingRule;
 }
 
 export interface RelationshipKindDef {
@@ -800,8 +813,13 @@ export interface LintRules {
 	planCoverage?: Severity;
 	/** Addressed requirements, constraints, or scenarios not verified by any `plan.tests[]`. Default warning when `plan` exists. */
 	testCoverage?: Severity;
+	/** A modified element missing `changeSummary`. Default `"off"` (opt-in per profile). */
+	missingChangeSummary?: Severity;
+	/** An element title violating its primary pattern's `naming` rule (`suffix` / `forbidden`). Default `"warning"`. */
+	patternNaming?: Severity;
 	titleMaxChars?: number;
 	subtitleMaxChars?: number;
+	changeSummaryMaxChars?: number;
 	labelMaxChars?: number;
 	/** Budget for a requirement's title (default 120). */
 	requirementMaxChars?: number;

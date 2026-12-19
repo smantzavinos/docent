@@ -319,6 +319,9 @@
 					"subtitle": {
 						"type": "string"
 					},
+					"changeSummary": {
+						"type": "string"
+					},
 					"details": {
 						"anyOf": [
 							{
@@ -846,6 +849,29 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"naming": {
+						"type": "object",
+						"additionalProperties": false,
+						"properties": {
+							"suffix": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"forbidden": {
+								"type": "array",
+								"minItems": 1,
+								"items": {
+									"type": "string"
+								}
+							},
+							"hint": {
+								"type": "string"
+							}
+						}
 					}
 				}
 			}
@@ -870,6 +896,18 @@
 					},
 					"summary": {
 						"type": "string"
+					},
+					"scope": {
+						"enum": [
+							"full",
+							"focused"
+						]
+					},
+					"audience": {
+						"type": "string"
+					},
+					"includeRequirementsStep": {
+						"type": "boolean"
 					},
 					"steps": {
 						"type": "array",

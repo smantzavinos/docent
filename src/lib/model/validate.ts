@@ -314,6 +314,17 @@ export function validateModel(model: Model, profile: Profile): Diagnostic[] {
 				`${style} ${e.kind} states neither a pattern nor "bespoke" with a reason${e.parts?.length ? ' (on itself or on each of its parts)' : ''}`,
 				e.id
 			);
+		if (style === 'modified' && kind?.role !== 'library' && !e.changeSummary?.trim() && rules.missingChangeSummary && rules.missingChangeSummary !== 'off')
+			lint(
+				rules.missingChangeSummary,
+				'missing-change-summary',
+				`modified ${e.kind} has no changeSummary explaining how its responsibilities change`,
+				e.id
+			);
+		if (e.pattern && style !== 'removed' && e.revision !== 'removed') {
+			const patDef = profile.patterns[e.pattern] ?? (model.proposedPatterns ?? []).find((p) => p.id === e.pattern);
+			if (patDef?.naming) checkPatternNaming(e, e.pattern, patDef.naming, rules.patternNaming ?? 'warning', lint);
+		}
 		textBudget(e, rules, lint);
 	}
 
@@ -428,11 +439,68 @@ function textBudget(
 ) {
 	const tMax = rules.titleMaxChars ?? 40;
 	const sMax = rules.subtitleMaxChars ?? 64;
+	const csMax = rules.changeSummaryMaxChars ?? 96;
 	if (e.title.length > tMax) lint(rules.textBudget, 'text-budget', `title is ${e.title.length} chars (budget ${tMax})`, e.id);
 	if (e.title.includes('\n') || e.subtitle?.includes('\n'))
 		lint(rules.textBudget, 'text-budget', `title/subtitle has line breaks; put prose in details`, e.id);
 	if (e.subtitle && e.subtitle.length > sMax)
 		lint(rules.textBudget, 'text-budget', `subtitle is ${e.subtitle.length} chars (budget ${sMax}); it will be truncated`, e.id);
+	if (e.changeSummary?.includes('\n'))
+		lint(rules.textBudget, 'text-budget', `changeSummary has line breaks; keep it to one concise sentence`, e.id);
+	if (e.changeSummary && e.changeSummary.length > csMax)
+		lint(rules.textBudget, 'text-budget', `changeSummary is ${e.changeSummary.length} chars (budget ${csMax}); move the rest to details`, e.id);
+}
+
+/** Split a title or naming token into lowercase camelCase / kebab / snake / space-delimited words. */
+function namingWords(s: string): string[] {
+	return (
+		s
+			.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+			.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+			.toLowerCase()
+			.match(/[a-z0-9]+/g) ?? []
+	);
+}
+
+function containsNamingTerm(title: string, titleWords: string[], term: string): boolean {
+	const termWords = namingWords(term);
+	if (!termWords.length) return title.toLowerCase().includes(term.toLowerCase());
+	for (let i = 0; i <= titleWords.length - termWords.length; i++) {
+		if (termWords.every((w, j) => titleWords[i + j] === w)) return true;
+	}
+	return false;
+}
+
+function checkPatternNaming(
+	e: Element,
+	patternId: string,
+	naming: NonNullable<import('./types.js').PatternDef['naming']>,
+	rule: Severity,
+	lint: (rule: Severity | undefined, code: string, message: string, at?: string) => void
+) {
+	if (rule === 'off') return;
+	const trimmed = e.title.trim();
+	const lower = trimmed.toLowerCase();
+	const suffixes = (naming.suffix ?? []).map((s) => s.trim()).filter(Boolean);
+	const forbidden = (naming.forbidden ?? []).map((s) => s.trim()).filter(Boolean);
+	const hint = naming.hint?.trim() ? ` — ${naming.hint.trim()}` : '';
+
+	// Matching an allowed suffix satisfies the naming convention and skips `forbidden`.
+	if (suffixes.length > 0 && suffixes.some((s) => lower.endsWith(s.toLowerCase()))) return;
+
+	if (forbidden.length > 0) {
+		const words = namingWords(trimmed);
+		const hit = forbidden.find((f) => containsNamingTerm(trimmed, words, f));
+		if (hit) {
+			const expected = suffixes.length ? ` (expected suffix: ${suffixes.join(', ')})` : '';
+			lint(rule, 'pattern-naming', `title "${e.title}" uses forbidden term "${hit}" for pattern "${patternId}"${expected}${hint}`, e.id);
+			return;
+		}
+	}
+
+	if (suffixes.length > 0) {
+		lint(rule, 'pattern-naming', `title "${e.title}" does not end with an expected suffix for pattern "${patternId}" (${suffixes.join(', ')})${hint}`, e.id);
+	}
 }
 
 /** Siblings never chain: A→B→C where A, B, C share a parent reads as "A becomes B". */
