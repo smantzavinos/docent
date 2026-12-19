@@ -175,6 +175,7 @@
 	let menuOpen = $state(false);
 	/** Which top-bar dropdown popover is currently open (mutually exclusive). */
 	let openPopover: 'tours' | 'file' | 'sequences' | undefined = $state();
+	let fileInputEl: HTMLInputElement | undefined = $state();
 	/** The step card in the compact layout, which floats over the diagram. */
 	let card: 'open' | 'collapsed' | 'hidden' = $state('open');
 	let notesOpen = $state(false);
@@ -1638,23 +1639,67 @@
 							aria-selected={!planActive && !traceActive && !activeSequence && diagram?.scene.view.id === v.id}
 							class:active={!planActive && !traceActive && !activeSequence && diagram?.scene.view.id === v.id}
 							title={v.title ?? v.id}
-							onclick={() => openViewTab(v.id)}
+							onclick={() => {
+								openPopover = undefined;
+								openViewTab(v.id);
+							}}
 						>{v.id}</button>
 					{/each}
 				</div>
 			{/if}
-			{#if sequences.length}
+			{#if sequences.length === 1}
 				<span class="tab-div" aria-hidden="true"></span>
 				<div class="tabs seq-tabs" role="tablist" aria-label="Sequences">
-					{#each sequences as seq (seq.id)}
-						<button
-							role="tab"
-							aria-selected={!planActive && !traceActive && activeSequence?.id === seq.id}
-							class:active={!planActive && !traceActive && activeSequence?.id === seq.id}
-							title={seq.title}
-							onclick={() => openSequenceTab(seq.id)}
-						><span class="seq-glyph" aria-hidden="true">⇅</span> {seq.id}</button>
-					{/each}
+					<button
+						role="tab"
+						aria-selected={!planActive && !traceActive && activeSequence?.id === sequences[0].id}
+						class:active={!planActive && !traceActive && activeSequence?.id === sequences[0].id}
+						title={sequences[0].title}
+						onclick={() => {
+							openPopover = undefined;
+							openSequenceTab(sequences[0].id);
+						}}
+					><span class="seq-glyph" aria-hidden="true">⇅</span> {sequences[0].id}</button>
+				</div>
+			{:else if sequences.length > 1}
+				<span class="tab-div" aria-hidden="true"></span>
+				<div class="popover-anchor seq-menu-anchor">
+					<button
+						type="button"
+						class="tab-trigger"
+						class:active={!planActive && !traceActive && !!activeSequence}
+						aria-haspopup="menu"
+						aria-expanded={openPopover === 'sequences'}
+						title={activeSequence ? activeSequence.title : 'Choose a sequence diagram'}
+						onclick={() => (openPopover = openPopover === 'sequences' ? undefined : 'sequences')}
+					>
+						<span class="seq-glyph" aria-hidden="true">⇅</span>
+						{!planActive && !traceActive && activeSequence ? activeSequence.id : 'Sequences'}
+						<span class="caret" aria-hidden="true">▾</span>
+					</button>
+					{#if openPopover === 'sequences'}
+						<div class="popover popover-left seq-popover" role="menu" aria-label="Sequences">
+							<div class="pop-heading">Sequences ({sequences.length})</div>
+							{#each sequences as seq (seq.id)}
+								<button
+									type="button"
+									role="menuitem"
+									class="pop-item"
+									class:active={!planActive && !traceActive && activeSequence?.id === seq.id}
+									onclick={() => {
+										openPopover = undefined;
+										openSequenceTab(seq.id);
+									}}
+								>
+									<span class="ti-row">
+										<strong class="ti-title">{seq.title}</strong>
+										<span class="ti-steps">{seq.id}</span>
+									</span>
+									{#if seq.subtitle}<span class="ti-summary">{seq.subtitle}</span>{/if}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{/if}
 			{#if hasRequirements}
@@ -1665,7 +1710,10 @@
 						aria-selected={traceActive}
 						class:active={traceActive}
 						title="Requirement traceability tree: hierarchy, design coverage, and test scripts"
-						onclick={() => openTraceTab()}
+						onclick={() => {
+							openPopover = undefined;
+							openTraceTab();
+						}}
 					>Trace</button>
 				</div>
 			{/if}
@@ -1677,12 +1725,106 @@
 						aria-selected={planActive}
 						class:active={planActive}
 						title="Implementation plan: waves, artifacts, tests, and gates"
-						onclick={() => openPlanTab()}
+						onclick={() => {
+							openPopover = undefined;
+							openPlanTab();
+						}}
 					>Plan</button>
 				</div>
 			{/if}
 		</div>
 	{/if}
+{/snippet}
+
+{#snippet fileMenu()}
+	<div class="popover-anchor">
+		<button
+			type="button"
+			class="file-menu-btn"
+			aria-haspopup="menu"
+			aria-expanded={openPopover === 'file'}
+			title={sourceName || 'Model & export'}
+			onclick={() => (openPopover = openPopover === 'file' ? undefined : 'file')}
+		>
+			<span class="src-label">{sourceName || 'Model'}</span>
+			<span class="caret" aria-hidden="true">▾</span>
+		</button>
+		{#if openPopover === 'file'}
+			<div class="popover popover-left file-popover" role="menu" aria-label="Model file and export">
+				<input
+					bind:this={fileInputEl}
+					class="sr-file-input"
+					type="file"
+					accept=".json,application/json"
+					multiple
+					onchange={(e) => {
+						if (e.currentTarget.files) readFiles(e.currentTarget.files);
+						e.currentTarget.value = '';
+						openPopover = undefined;
+					}}
+				/>
+				<button
+					type="button"
+					role="menuitem"
+					class="pop-item"
+					onclick={() => fileInputEl?.click()}
+				>
+					<strong class="ti-title">Open model / profile…</strong>
+					<span class="ti-summary">Load local .docent.json or profile JSON</span>
+				</button>
+				{#if examples.length}
+					<div class="pop-div"></div>
+					<div class="pop-heading">Examples</div>
+					{#each examples as ex (ex.id)}
+						<button
+							type="button"
+							role="menuitem"
+							class="pop-item"
+							class:active={exampleId === ex.id}
+							onclick={() => {
+								exampleId = ex.id;
+								loadExample(ex.id);
+								openPopover = undefined;
+							}}
+						>
+							<span class="ti-row">
+								<strong class="ti-title">{ex.label}</strong>
+								{#if exampleId === ex.id}<span class="ti-cur">Active</span>{/if}
+							</span>
+						</button>
+					{/each}
+				{/if}
+				<div class="pop-div"></div>
+				<div class="pop-heading">Export</div>
+				<button
+					type="button"
+					role="menuitem"
+					class="pop-item"
+					disabled={activeSequence ? !seqDiagram : !diagram}
+					onclick={() => {
+						openPopover = undefined;
+						void exportSvg();
+					}}
+				>
+					<strong class="ti-title">Export SVG</strong>
+					<span class="ti-summary">Download current diagram as vector SVG</span>
+				</button>
+				<button
+					type="button"
+					role="menuitem"
+					class="pop-item"
+					disabled={!modelJson || exportingHtml}
+					onclick={() => {
+						openPopover = undefined;
+						void exportHtml();
+					}}
+				>
+					<strong class="ti-title">{exportingHtml ? 'Exporting HTML…' : 'Export HTML'}</strong>
+					<span class="ti-summary">Download self-contained interactive viewer</span>
+				</button>
+			</div>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet picker()}
@@ -1699,34 +1841,6 @@
 {/snippet}
 
 {#snippet tourButton()}
-	{#if checked?.model}
-		<button
-			class="comments-btn"
-			class:on={commentsOpen}
-			class:has-open={openCommentCount > 0}
-			onclick={() => {
-				commentsOpen = !commentsOpen;
-				if (commentsOpen) rightCollapsed = false;
-			}}
-			title="Open review comments drawer"
-		>
-			💬 {#if openCommentCount > 0}<span class="cmt-badge">{openCommentCount}</span>{:else}Comments{/if}
-		</button>
-	{/if}
-	{#if activeSequence}
-		<button
-			class="flow-btn"
-			onclick={() => startFlow(activeSequence.id)}
-			title="Animate this sequence on the C4 diagram"
-		>▶ Animate on C4</button>
-	{:else if sequences.length && !planActive && !traceActive}
-		<button
-			class="flow-btn"
-			class:on={!!flowState}
-			onclick={toggleFlow}
-			title={flowState ? 'Close sequence flow animation (Esc)' : 'Animate sequence data flow on this C4 view'}
-		>{flowState ? '■ Stop flow' : '▶ Flow'}</button>
-	{/if}
 	{#if tours.length === 1}
 		<button class="tour-btn" class:plan={tours[0].generated === 'plan'} class:on={!!tourState} onclick={() => toggleTour(tours[0].id)} title={tourState ? 'Exit the guided tour (Esc)' : (tours[0].summary ?? tours[0].title)}>{tourButtonLabel(tours[0])}</button>
 	{:else if tours.length > 1}
@@ -1811,6 +1925,34 @@
 				</div>
 			{/if}
 		</div>
+	{/if}
+	{#if activeSequence}
+		<button
+			class="flow-btn"
+			onclick={() => startFlow(activeSequence.id)}
+			title="Animate this sequence on the C4 diagram"
+		>▶ Animate on C4</button>
+	{:else if sequences.length && !planActive && !traceActive}
+		<button
+			class="flow-btn"
+			class:on={!!flowState}
+			onclick={toggleFlow}
+			title={flowState ? 'Close sequence flow animation (Esc)' : 'Animate sequence data flow on this C4 view'}
+		>{flowState ? '■ Stop flow' : '▶ Flow'}</button>
+	{/if}
+	{#if checked?.model}
+		<button
+			class="comments-btn"
+			class:on={commentsOpen}
+			class:has-open={openCommentCount > 0}
+			onclick={() => {
+				commentsOpen = !commentsOpen;
+				if (commentsOpen) rightCollapsed = false;
+			}}
+			title="Open review comments drawer"
+		>
+			💬 {#if openCommentCount > 0}<span class="cmt-badge">{openCommentCount}</span>{:else}Comments{/if}
+		</button>
 	{/if}
 {/snippet}
 
@@ -1980,51 +2122,50 @@
 			{@render viewTabs()}
 			{@render tourButton()}
 		{:else}
-			<button
-				class="panel-toggle"
-				class:active={!leftCollapsed}
-				aria-expanded={!leftCollapsed}
-				aria-label={leftCollapsed ? 'Show left sidebar' : 'Hide left sidebar'}
-				title="{leftCollapsed ? 'Show' : 'Hide'} left sidebar ([)"
-				onclick={() => (leftCollapsed = !leftCollapsed)}
-			>
-				<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
-					<rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4" />
-					<line x1="6" y1="2.5" x2="6" y2="13.5" stroke="currentColor" stroke-width="1.4" />
-					{#if !leftCollapsed}
-						<rect x="2.2" y="3.2" width="3.2" height="9.6" fill="currentColor" opacity="0.22" />
-					{/if}
-				</svg>
-			</button>
-			<strong class="brand">docent</strong>
-			{@render picker()}
-			{@render filePicker()}
-			<span class="src" title="Loaded model">{sourceName}</span>
-			<span class="sep"></span>
-			{@render viewTabs()}
-			<span class="grow"></span>
-			{@render tourButton()}
-			{@render filters()}
-			{@render zoomControls()}
-			{@render exportButton()}
-			{#if hasRightContent}
+			<div class="bar-left">
 				<button
 					class="panel-toggle"
-					class:active={!rightCollapsed}
-					aria-expanded={!rightCollapsed}
-					aria-label={rightCollapsed ? 'Show right panel' : 'Hide right panel'}
-					title="{rightCollapsed ? 'Show' : 'Hide'} right panel (])"
-					onclick={() => (rightCollapsed = !rightCollapsed)}
+					class:active={!leftCollapsed}
+					aria-expanded={!leftCollapsed}
+					aria-label={leftCollapsed ? 'Show left sidebar' : 'Hide left sidebar'}
+					title="{leftCollapsed ? 'Show' : 'Hide'} left sidebar ([)"
+					onclick={() => (leftCollapsed = !leftCollapsed)}
 				>
 					<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
 						<rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4" />
-						<line x1="10" y1="2.5" x2="10" y2="13.5" stroke="currentColor" stroke-width="1.4" />
-						{#if !rightCollapsed}
-							<rect x="10.6" y="3.2" width="3.2" height="9.6" fill="currentColor" opacity="0.22" />
+						<line x1="6" y1="2.5" x2="6" y2="13.5" stroke="currentColor" stroke-width="1.4" />
+						{#if !leftCollapsed}
+							<rect x="2.2" y="3.2" width="3.2" height="9.6" fill="currentColor" opacity="0.22" />
 						{/if}
 					</svg>
 				</button>
-			{/if}
+				<strong class="brand">docent</strong>
+				{@render fileMenu()}
+			</div>
+			<div class="bar-center">
+				{@render viewTabs()}
+			</div>
+			<div class="bar-right">
+				{@render tourButton()}
+				{#if hasRightContent}
+					<button
+						class="panel-toggle"
+						class:active={!rightCollapsed}
+						aria-expanded={!rightCollapsed}
+						aria-label={rightCollapsed ? 'Show right panel' : 'Hide right panel'}
+						title="{rightCollapsed ? 'Show' : 'Hide'} right panel (])"
+						onclick={() => (rightCollapsed = !rightCollapsed)}
+					>
+						<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+							<rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+							<line x1="10" y1="2.5" x2="10" y2="13.5" stroke="currentColor" stroke-width="1.4" />
+							{#if !rightCollapsed}
+								<rect x="10.6" y="3.2" width="3.2" height="9.6" fill="currentColor" opacity="0.22" />
+							{/if}
+						</svg>
+					</button>
+				{/if}
+			</div>
 		{/if}
 	</header>
 
@@ -2292,6 +2433,74 @@
 			{:else if !errors.length && !error}
 				<p class="empty">Drop a model JSON (and optionally a profile JSON) here, or pick an example.</p>
 			{/if}
+			{#if !compact && !planActive && !traceActive && (activeSequence ? !!seqDiagram : !!diagram)}
+				<div
+					class="canvas-hud"
+					class:with-flow={!!flowState && !!compiledFlow && !activeSequence}
+					role="toolbar"
+					aria-label="Canvas controls"
+				>
+					{#if !activeSequence}
+						{#if hasCollapsible}
+							<div class="hud-group" role="group" aria-label="Container collapse controls">
+								<button onclick={collapseAllContainers} disabled={allCollapsed} title="Collapse all containers">Collapse all</button>
+								<button onclick={expandAllContainers} disabled={allExpanded} title="Expand all containers">Expand all</button>
+								{#if differsFromDefault}
+									<button onclick={resetContainersToDefault} title="Reset containers to view default">Reset</button>
+								{/if}
+							</div>
+							<span class="hud-div" aria-hidden="true"></span>
+						{/if}
+						<div class="hud-group" role="group" aria-label="Canvas filters">
+							<button
+								type="button"
+								class="hud-pill"
+								class:on={filter.onlyChanges}
+								aria-pressed={filter.onlyChanges}
+								onclick={() => {
+									touched();
+									filter = { ...filter, onlyChanges: !filter.onlyChanges };
+								}}
+								title="Dim unchanged elements and edges"
+							>Only changes</button>
+							{#if filter.highlight.length}
+								<button
+									type="button"
+									class="hud-pill clear"
+									onclick={() => {
+										touched();
+										filter = { ...filter, highlight: [] };
+									}}
+								>Clear highlight</button>
+							{/if}
+						</div>
+						<span class="hud-div" aria-hidden="true"></span>
+					{:else}
+						{#if hasSeqCollapsible}
+							<div class="hud-group" role="group" aria-label="Sequence container collapse controls">
+								<button onclick={collapseAllSeqContainers} disabled={allSeqCollapsed} title="Collapse all container lifelines">Collapse all</button>
+								<button onclick={expandAllSeqContainers} disabled={allSeqExpanded} title="Expand all container lifelines">Expand all</button>
+								{#if seqDiffersFromDefault}
+									<button onclick={resetSeqContainersToDefault} title="Reset sequence containers to default">Reset</button>
+								{/if}
+							</div>
+							<span class="hud-div" aria-hidden="true"></span>
+						{/if}
+						{#if seqHighlight.length}
+							<div class="hud-group" role="group" aria-label="Sequence filters">
+								<button type="button" class="hud-pill clear" onclick={() => (seqHighlight = [])}>Clear highlight</button>
+							</div>
+							<span class="hud-div" aria-hidden="true"></span>
+						{/if}
+					{/if}
+					<div class="hud-zoom" role="group" aria-label="Zoom">
+						<button onclick={() => (activeSequence ? seqCanvas?.zoomBy(1 / 1.25) : canvas?.zoomBy(1 / 1.25))} aria-label="Zoom out" title="Zoom out">−</button>
+						<span>{Math.round(zoom * 100)}%</span>
+						<button onclick={() => (activeSequence ? seqCanvas?.zoomBy(1.25) : canvas?.zoomBy(1.25))} aria-label="Zoom in" title="Zoom in">+</button>
+						<button onclick={fitView} title="Fit diagram to viewport">Fit</button>
+					</div>
+				</div>
+			{/if}
 			{#if warnings.length}
 				<details class="warnings">
 					<summary>{warnings.length} lint warning{warnings.length > 1 ? 's' : ''}</summary>
@@ -2502,14 +2711,166 @@
 	.bar {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		padding: 8px 14px;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 7px 12px;
 		border-bottom: 1px solid #e2e8f0;
 		font-size: 13px;
+		background: #fff;
+	}
+	.viewer.compact .bar {
 		flex-wrap: wrap;
+		justify-content: flex-start;
+	}
+	.bar-left,
+	.bar-center,
+	.bar-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.bar-left {
+		flex: 1 1 0;
+	}
+	.bar-center {
+		flex: 0 1 auto;
+		justify-content: center;
+	}
+	.bar-right {
+		flex: 1 1 0;
+		justify-content: flex-end;
 	}
 	.brand {
 		font-size: 15px;
+		letter-spacing: -0.01em;
+		flex: none;
+	}
+	.file-menu-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		max-width: 240px;
+		border-color: #e2e8f0;
+		background: #f8fafc;
+		color: #334155;
+		font-weight: 500;
+	}
+	.file-menu-btn:hover {
+		background: #f1f5f9;
+		border-color: #cbd5e1;
+		color: #0f172a;
+	}
+	.src-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.tab-trigger {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.tab-trigger.active {
+		background: #0f172a;
+		border-color: #0f172a;
+		color: #fff;
+	}
+	.popover-left {
+		right: auto;
+		left: 0;
+	}
+	.file-popover,
+	.seq-popover {
+		width: 270px;
+	}
+	.sr-file-input {
+		display: none;
+	}
+	.pop-item:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.pop-item:disabled:hover {
+		background: transparent;
+	}
+	.canvas-hud {
+		position: absolute;
+		right: 14px;
+		bottom: 14px;
+		z-index: 6;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 6px;
+		background: rgba(255, 255, 255, 0.92);
+		backdrop-filter: blur(8px);
+		border: 1px solid #cbd5e1;
+		border-radius: 9px;
+		box-shadow: 0 4px 16px rgba(15, 23, 42, 0.09);
+		font-size: 12px;
+	}
+	.canvas-hud.with-flow {
+		top: 12px;
+		left: 50%;
+		right: auto;
+		bottom: auto;
+		transform: translateX(-50%);
+	}
+	.hud-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+	}
+	.hud-group button,
+	.hud-zoom button {
+		padding: 3px 8px;
+		font-size: 12px;
+		border-color: #e2e8f0;
+		background: transparent;
+		color: #334155;
+		border-radius: 5px;
+	}
+	.hud-group button:hover:not(:disabled),
+	.hud-zoom button:hover:not(:disabled) {
+		background: #f1f5f9;
+		border-color: #cbd5e1;
+		color: #0f172a;
+	}
+	.hud-group button:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.hud-pill.on {
+		background: #eff6ff;
+		border-color: #93c5fd;
+		color: #1d4ed8;
+		font-weight: 600;
+	}
+	.hud-pill.clear {
+		border-color: #fde68a;
+		background: #fffbeb;
+		color: #92400e;
+		font-weight: 600;
+	}
+	.hud-div {
+		width: 1px;
+		height: 16px;
+		background: #e2e8f0;
+		flex: none;
+	}
+	.hud-zoom {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.hud-zoom span {
+		min-width: 38px;
+		text-align: center;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #475569;
+		font-variant-numeric: tabular-nums;
 	}
 	.tour-btn {
 		border-color: #2563eb;
@@ -2725,14 +3086,6 @@
 	.seq-glyph {
 		opacity: 0.7;
 		font-size: 11px;
-	}
-	.grow {
-		flex: 1;
-	}
-	.sep {
-		width: 1px;
-		height: 20px;
-		background: #e2e8f0;
 	}
 	.src {
 		color: #64748b;
@@ -3027,9 +3380,11 @@
 		position: absolute;
 		left: 12px;
 		bottom: 12px;
-		max-width: 60%;
-		background: #fff;
+		max-width: 42%;
+		z-index: 6;
+		background: rgba(255, 255, 255, 0.94);
 		border: 1px solid #e2e8f0;
+		border-radius: 6px;
 		padding: 4px 10px;
 		font-size: 12px;
 	}
