@@ -48,6 +48,7 @@
 		stage,
 		onhover,
 		onselect,
+		ontogglecollapse,
 		onusercamera
 	}: {
 		diagram: Diagram;
@@ -71,6 +72,8 @@
 		onusercamera?: () => void;
 		onhover: (id: string | undefined) => void;
 		onselect: (id: string | undefined) => void;
+		/** Collapse or expand a container frame/card by element id. */
+		ontogglecollapse?: (id: string) => void;
 	} = $props();
 
 	const PAD = 24;
@@ -159,6 +162,66 @@
 		stopAnim();
 		endDrag();
 		setCamera(fitCamera(sizeOf(stage ?? viewport), { width: vw, height: vh }));
+	}
+
+	/** Smoothly glide to fit the whole diagram (used by collapse/expand toolbar actions). */
+	export function glideToFit(ms = 320) {
+		if (!viewport) return;
+		endDrag();
+		animateTo(fitCamera(sizeOf(stage ?? viewport), { width: vw, height: vh }), ms);
+	}
+
+	/** Current viewport-space center of a visible node or frame, for preserving framing across re-layout. */
+	export function screenPointOf(id: string): { x: number; y: number } | undefined {
+		const r = rectById.get(id);
+		if (!r) return undefined;
+		return {
+			x: (r.x + r.width / 2 + PAD) * zoom + offset.x,
+			y: (r.y + r.height / 2 + PAD) * zoom + offset.y
+		};
+	}
+
+	/**
+	 * Smoothly preserve framing around a container that was just collapsed or expanded.
+	 * On expand: keeps zoom if the frame fits, or zooms out gently so the expanded container stays in view.
+	 * On collapse: anchors the collapsed card near where the user clicked (clamped inside the viewport).
+	 */
+	export function glideToKeepNode(id: string, prevScreen?: { x: number; y: number }, expanded = false) {
+		if (!viewport) return;
+		const r = rectById.get(id);
+		if (!r) return glideToFit(320);
+		endDrag();
+		const port = sizeOf(stage ?? viewport);
+		const margin = 48;
+		const fitAll = fitCamera(port, { width: vw, height: vh });
+		let targetZoom = camera.zoom;
+		if (expanded) {
+			const maxForRect = Math.min(
+				(port.width - 2 * margin) / Math.max(r.width, 1),
+				(port.height - 2 * margin) / Math.max(r.height, 1)
+			);
+			targetZoom = Math.max(0.1, Math.min(camera.zoom, Math.max(fitAll.zoom, Math.min(1.25, maxForRect))));
+		} else if (camera.zoom < fitAll.zoom && vw * fitAll.zoom <= port.width && vh * fitAll.zoom <= port.height) {
+			targetZoom = Math.min(fitAll.zoom, 1.25);
+		}
+		const halfW = (r.width * targetZoom) / 2;
+		const halfH = (r.height * targetZoom) / 2;
+		const desiredX = prevScreen ? prevScreen.x : port.width / 2;
+		const desiredY = prevScreen ? prevScreen.y : port.height / 2;
+		const clampedX =
+			halfW * 2 + margin * 2 >= port.width
+				? port.width / 2
+				: Math.max(margin + halfW, Math.min(port.width - margin - halfW, desiredX));
+		const clampedY =
+			halfH * 2 + margin * 2 >= port.height
+				? port.height / 2
+				: Math.max(margin + halfH, Math.min(port.height - margin - halfH, desiredY));
+		const target: Camera = {
+			zoom: targetZoom,
+			x: clampedX - (r.x + r.width / 2 + PAD) * targetZoom,
+			y: clampedY - (r.y + r.height / 2 + PAD) * targetZoom
+		};
+		animateTo(target, 300);
 	}
 
 	export function zoomBy(factor: number, cx?: number, cy?: number) {
@@ -257,7 +320,7 @@
 				e.stopImmediatePropagation();
 				return;
 			}
-			if (!(e.target as Element).closest('.node, .edge, .label')) onselect(undefined);
+			if (!(e.target as Element).closest('.node, .edge, .label, .collapse-toggle')) onselect(undefined);
 		};
 		const onBlur = () => endDrag();
 		el.addEventListener('wheel', onWheel, { passive: false });
@@ -289,6 +352,7 @@
 		const out: { id: string; role: 'from' | 'to'; rect: Rect }[] = [];
 		const seen = new Set<string>();
 		for (const h of flowOverlay?.activeFrame?.hops ?? []) {
+			if (h.internalCollapsed) continue;
 			if (h.fromId && rectById.has(h.fromId) && !seen.has(`from:${h.fromId}`)) {
 				seen.add(`from:${h.fromId}`);
 				out.push({ id: h.fromId, role: 'from', rect: rectById.get(h.fromId)! });
@@ -348,6 +412,35 @@
 		return opacityFor(em(id));
 	};
 	const planBadgeScale = $derived(Math.min(1.35, badgeScale));
+	const nodeCommentCount = (n: Diagram['nodes'][number]): number => {
+		if (!openCommentCounts) return 0;
+		let total = openCommentCounts.get(`element:${n.id}`) ?? 0;
+		if (n.collapsed && n.collapsedSummary) {
+			for (const hid of n.collapsedSummary.hiddenIds) {
+				total += openCommentCounts.get(`element:${hid}`) ?? 0;
+			}
+		}
+		return total;
+	};
+	const edgeCommentCount = (e: Diagram['edges'][number]): number => {
+		if (!openCommentCounts) return 0;
+		if (e.bundle) {
+			return e.bundle.relationships.reduce((sum, r) => sum + (openCommentCounts.get(`relationship:${r.id}`) ?? 0), 0);
+		}
+		return openCommentCounts.get(`relationship:${e.id}`) ?? 0;
+	};
+	const resolvedPathGlow = $derived.by(() => {
+		const seen = new Set<string>();
+		const out: { id: string; order: number }[] = [];
+		path.forEach((rawId, i) => {
+			const id = diagram.scene.relToEdgeId.get(rawId) ?? rawId;
+			if (!seen.has(id) && edgeById.has(id)) {
+				seen.add(id);
+				out.push({ id, order: i });
+			}
+		});
+		return out;
+	});
 </script>
 
 <div
@@ -375,15 +468,45 @@
 		<rect x={-PAD} y={-PAD} width={vw} height={vh} fill="#ffffff" />
 		<g class="frames">
 			{#each diagram.frames as f (f.id)}
-				<g data-id={f.id}>{@html f.svg}</g>
+				<g data-id={f.id}>
+					{#if selected === f.id}
+						<rect x={f.rect.x - 4} y={f.rect.y - 4} width={f.rect.width + 8} height={f.rect.height + 8} rx="8" fill="none" stroke="#2563eb" stroke-width="2.2" pointer-events="none" />
+					{/if}
+					{@html f.svg}
+					{#if f.collapsible && ontogglecollapse}
+						{@const tx = f.rect.x + f.rect.width - 28}
+						{@const ty = f.rect.y + 8}
+						<g
+							class="collapse-toggle frame-toggle"
+							role="button"
+							tabindex="0"
+							aria-label={`Collapse ${f.el?.title ?? f.id}`}
+							onclick={(ev) => {
+								ev.stopPropagation();
+								ontogglecollapse(f.id);
+							}}
+							onkeydown={(ev) => {
+								if (ev.key === 'Enter' || ev.key === ' ') {
+									ev.preventDefault();
+									ev.stopPropagation();
+									ontogglecollapse(f.id);
+								}
+							}}
+						>
+							<title>Collapse {f.el?.title ?? f.id}</title>
+							<rect class="frame-toggle-bg" x={tx} y={ty} width="20" height="20" rx="4" />
+							<text class="frame-toggle-glyph" x={tx + 10} y={ty + 14} text-anchor="middle" font-size="11" font-weight="700">▾</text>
+						</g>
+					{/if}
+				</g>
 			{/each}
 		</g>
 		{#key pathKey}
 			<g class="path-glow" pointer-events="none">
-				{#each path as id, i (i)}
-					{@const e = edgeById.get(id)}
+				{#each resolvedPathGlow as item (item.id)}
+					{@const e = edgeById.get(item.id)}
 					{#if e}
-						<path d={edgePathD(e)} pathLength="1" style:animation-delay="{i * 260}ms" fill="none" stroke={TOUR} stroke-opacity="0.3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
+						<path d={edgePathD(e)} pathLength="1" style:animation-delay="{item.order * 260}ms" fill="none" stroke={TOUR} stroke-opacity="0.3" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" />
 					{/if}
 				{/each}
 			</g>
@@ -395,7 +518,7 @@
 					emphasis={em(e.id)}
 					opacityOverride={planOverlay ? effectiveOpacity(e.id) : undefined}
 					selected={selected === e.id}
-					commentCount={openCommentCounts?.get(`relationship:${e.id}`) ?? 0}
+					commentCount={edgeCommentCount(e)}
 					{onhover}
 					{onselect}
 				/>
@@ -408,9 +531,10 @@
 					emphasis={em(n.id)}
 					opacityOverride={planOverlay ? effectiveOpacity(n.id) : undefined}
 					selected={selected === n.id}
-					commentCount={openCommentCounts?.get(`element:${n.id}`) ?? 0}
+					commentCount={nodeCommentCount(n)}
 					{onhover}
 					{onselect}
+					{ontogglecollapse}
 				/>
 			{/each}
 		</g>
@@ -616,9 +740,34 @@
 					/>
 				{/each}
 
-				<!-- Active hop paths, directional comet packet, off-view anchors and label pill -->
+				<!-- Active hop paths, directional comet packet, collapsed-internal pulse, off-view anchors and label pill -->
 				{#each flowOverlay.activeFrame?.hops ?? [] as hop (hop.key)}
-					{#if hop.points.length >= 2}
+					{#if hop.internalCollapsed && hop.fromId}
+						{@const cr = rectById.get(hop.fromId)}
+						{#if cr}
+							{@const pulse = flowOverlay.reducedMotion ? 0.5 : Math.sin(flowOverlay.progress * Math.PI)}
+							{@const spread = 6 + pulse * 10}
+							{@const rawInternal = hop.resolved.data ? `${hop.resolved.label} · ${hop.resolved.data}` : hop.resolved.label}
+							{@const internalLbl = `↳ ${rawInternal.length > 40 ? rawInternal.slice(0, 39) + '…' : rawInternal}`}
+							{@const ipw = Math.max(72, internalLbl.length * 6.4 + 16)}
+							<rect
+								x={cr.x - spread}
+								y={cr.y - spread}
+								width={cr.width + spread * 2}
+								height={cr.height + spread * 2}
+								rx={7 + pulse * 4}
+								fill={TOUR}
+								fill-opacity={0.07 + pulse * 0.08}
+								stroke={TOUR}
+								stroke-width={2 + pulse * 1.4}
+								stroke-opacity={0.35 + pulse * 0.5}
+							/>
+							<g transform="translate({cr.x + cr.width / 2} {cr.y - 18}) scale({Math.min(1.4, badgeScale)})">
+								<rect x={-ipw / 2} y="-11" width={ipw} height="22" rx="11" fill="#0f172a" fill-opacity="0.92" stroke={TOUR} stroke-width="1.2" />
+								<text y="3.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#ffffff">{internalLbl}</text>
+							</g>
+						{/if}
+					{:else if hop.points.length >= 2}
 						{@const dStr = polylineD(hop.points)}
 						{@const mid = pointAt(hop.points, 0.5)}
 						{@const prog = flowOverlay.reducedMotion ? 0.5 : flowOverlay.progress}
@@ -742,5 +891,29 @@
 		cursor: pointer;
 		transition: opacity 120ms ease;
 		outline: none;
+	}
+	.frame-toggle {
+		cursor: pointer;
+		outline: none;
+	}
+	.frame-toggle-bg {
+		fill: rgba(255, 255, 255, 0.85);
+		stroke: #cbd5e1;
+		stroke-width: 1;
+		transition: fill 120ms ease, stroke 120ms ease;
+	}
+	.frame-toggle-glyph {
+		fill: #475569;
+		transition: fill 120ms ease;
+		pointer-events: none;
+	}
+	.frame-toggle:hover .frame-toggle-bg,
+	.frame-toggle:focus-visible .frame-toggle-bg {
+		fill: #e2e8f0;
+		stroke: #475569;
+	}
+	.frame-toggle:hover .frame-toggle-glyph,
+	.frame-toggle:focus-visible .frame-toggle-glyph {
+		fill: #0f172a;
 	}
 </style>

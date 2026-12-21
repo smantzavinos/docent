@@ -9,6 +9,8 @@
 		id,
 		comments = [],
 		onselect,
+		ontogglecollapse,
+		onexpandcontainers,
 		onaddcomment,
 		oneditcomment,
 		onreplycomment,
@@ -20,6 +22,8 @@
 		id: string;
 		comments?: Comment[];
 		onselect: (id: string | undefined) => void;
+		ontogglecollapse?: (containerId: string) => void;
+		onexpandcontainers?: (containerIds: string[], selectId?: string) => void;
 		onaddcomment?: (target: CommentTarget, body: string, author?: string, targetLabel?: string) => void;
 		oneditcomment?: (id: string, body: string) => void;
 		onreplycomment?: (id: string, body: string, author?: string) => void;
@@ -31,6 +35,14 @@
 	const profile = $derived(diagram.profile);
 	const participant = $derived(diagram.participants.find((p) => p.id === id));
 	const msg = $derived(diagram.messages.find((m) => m.key === id));
+	const internalSummary = $derived(diagram.internalSummaries.find((s) => s.key === id));
+	const reroutedContainers = $derived.by(() => {
+		if (!msg?.rerouted) return [];
+		const out = new Set<string>();
+		if (msg.from !== msg.originalFrom && diagram.collapsed.has(msg.from)) out.add(msg.from);
+		if (msg.to !== msg.originalTo && diagram.collapsed.has(msg.to)) out.add(msg.to);
+		return [...out];
+	});
 	const list = (x: string | string[] | undefined) => (x === undefined ? [] : Array.isArray(x) ? x : [x]);
 	const title = (eid: string) => diagram.elementsById.get(eid)?.title ?? eid;
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
@@ -84,6 +96,34 @@
 		<h2>{e.title}</h2>
 		{#if e.subtitle}<p class="sub">{e.subtitle}</p>{/if}
 
+		{#if participant.collapsed && participant.hiddenParticipants?.length}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">
+					<strong>Collapsed container lifeline</strong> · {participant.hiddenParticipants.length} hidden participant{participant.hiddenParticipants.length === 1 ? '' : 's'}
+				</div>
+				{#if ontogglecollapse}
+					<button class="expand-btn" onclick={() => ontogglecollapse(participant.id)}>▸ Expand container</button>
+				{/if}
+			</div>
+			<h3>Participants inside ({participant.hiddenParticipants.length})</h3>
+			<ul class="hidden-children">
+				{#each participant.hiddenParticipants as hp (hp.id)}
+					{@const cs = changeStyle(profile, hp.el.change)}
+					<li>
+						{#if onexpandcontainers}
+							<button class="child-link" onclick={() => onexpandcontainers([participant.id], hp.id)}>
+								<span class="child-title">{hp.label}</span>
+								{#if cs !== 'reused'}<span class="tag">{changeLabel(hp.el.change)}</span>{/if}
+							</button>
+						{:else}
+							<span class="child-title">{hp.label}</span>
+							{#if cs !== 'reused'}<span class="tag">{changeLabel(hp.el.change)}</span>{/if}
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
 		{#if e.pattern || e.pattern === null || e.bespoke !== undefined || e.patterns?.length}
 			<h3>Pattern</h3>
 			{#if e.pattern === null}<p class="muted"><em>Deliberately no pattern.</em></p>{/if}
@@ -126,22 +166,76 @@
 				</tbody>
 			</table>
 		{/if}
+	{:else if internalSummary}
+		<p class="kind">Internal steps · {internalSummary.messages.length} hidden</p>
+		<h2>Inside {title(internalSummary.containerId)}</h2>
+		{#if onexpandcontainers}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">Messages between participants inside this collapsed container</div>
+				<button
+					class="expand-btn"
+					onclick={() => onexpandcontainers([internalSummary.containerId], internalSummary.messages[0]?.key)}
+				>
+					▸ Expand {title(internalSummary.containerId)}
+				</button>
+			</div>
+		{/if}
+		<h3>Hidden messages ({internalSummary.messages.length})</h3>
+		<div class="internal-list">
+			{#each internalSummary.messages as im (im.key)}
+				{@const enf = im.resolved.enforcement ? profile.enforcement[im.resolved.enforcement] : undefined}
+				{@const kind = im.resolved.kind ? profile.relationshipKinds[im.resolved.kind] : undefined}
+				<div class="internal-card">
+					<p class="kind">
+						Step {im.stepIndex} · {im.resolved.style === 'return' ? 'Return' : kind?.label ?? im.resolved.style}
+						{#if im.resolved.change}
+							· <span class="change {changeStyle(profile, im.resolved.change)}">{changeLabel(im.resolved.change)}</span>
+						{/if}
+					</p>
+					<p class="internal-title"><strong>{im.resolved.label || `${title(im.resolved.from)} → ${title(im.resolved.to)}`}</strong></p>
+					<p class="small muted internal-route">
+						{title(im.resolved.from)} {im.resolved.style === 'return' ? '⇢' : '→'} {title(im.resolved.to)}
+					</p>
+					{#if im.resolved.data}
+						<pre class="payload small-payload"><code>{im.resolved.data}</code></pre>
+					{/if}
+					{#if enf}
+						<p class="small"><span class="swatch" style:background={enf.colour}></span>{enf.label}</p>
+					{/if}
+				</div>
+			{/each}
+		</div>
 	{:else if msg}
 		{@const r = msg.resolved}
 		{@const enf = r.enforcement ? profile.enforcement[r.enforcement] : undefined}
 		{@const kind = r.kind ? profile.relationshipKinds[r.kind] : undefined}
 		<p class="kind">
-			Step {msg.stepIndex} · {msg.style === 'return' ? 'Return' : kind?.label ?? msg.style}
+			{msg.rerouted ? 'Re-routed · ' : ''}Step {msg.stepIndex} · {msg.style === 'return' ? 'Return' : kind?.label ?? msg.style}
 			{#if r.change}
 				· <span class="change {changeStyle(profile, r.change)}">{changeLabel(r.change)}</span>
 			{/if}
 		</p>
-		<h2>{r.label || `${title(msg.from)} → ${title(msg.to)}`}</h2>
+		<h2>{r.label || `${title(msg.originalFrom)} → ${title(msg.originalTo)}`}</h2>
 		<p class="route">
-			<button class="link" onclick={() => onselect(msg.from)}>{title(msg.from)}</button>
-			{msg.style === 'return' ? '⇢' : '→'}
-			<button class="link" onclick={() => onselect(msg.to)}>{title(msg.to)}</button>
+			{#if msg.rerouted}
+				<span>{title(msg.originalFrom)}</span>
+				{msg.style === 'return' ? '⇢' : '→'}
+				<span>{title(msg.originalTo)}</span>
+				<span class="muted small"> (shown on {title(msg.from)} {msg.style === 'return' ? '⇢' : '→'} {title(msg.to)})</span>
+			{:else}
+				<button class="link" onclick={() => onselect(msg.from)}>{title(msg.from)}</button>
+				{msg.style === 'return' ? '⇢' : '→'}
+				<button class="link" onclick={() => onselect(msg.to)}>{title(msg.to)}</button>
+			{/if}
 		</p>
+		{#if msg.rerouted && reroutedContainers.length && onexpandcontainers}
+			<div class="collapse-banner">
+				<div class="collapse-banner-info">Endpoint hidden inside collapsed container{reroutedContainers.length === 1 ? '' : 's'}</div>
+				<button class="expand-btn" onclick={() => onexpandcontainers(reroutedContainers, msg.key)}>
+					{reroutedContainers.length === 1 ? `▸ Expand ${title(reroutedContainers[0])}` : `▸ Expand containers (${reroutedContainers.length})`}
+				</button>
+			</div>
+		{/if}
 
 		{#if r.data}
 			<h3>Data payload</h3>
@@ -348,5 +442,87 @@
 	dd {
 		margin: 2px 0 0;
 		color: #475569;
+	}
+	.collapse-banner {
+		margin: 10px 0 8px;
+		padding: 8px 10px;
+		background: #f8fafc;
+		border: 1px solid #cbd5e1;
+		border-radius: 5px;
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+	.collapse-banner-info {
+		font-size: 12px;
+		color: #334155;
+	}
+	.expand-btn {
+		align-self: flex-start;
+		border: 1px solid #2563eb;
+		background: #eff6ff;
+		color: #1d4ed8;
+		border-radius: 4px;
+		padding: 4px 10px;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+	.expand-btn:hover {
+		background: #dbeafe;
+	}
+	.hidden-children {
+		list-style: none;
+		padding-left: 0;
+	}
+	.hidden-children li {
+		margin: 2px 0;
+	}
+	.child-link {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		gap: 4px;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		background: none;
+		padding: 3px 5px;
+		text-align: left;
+		font: inherit;
+		font-size: 12.5px;
+		color: #1e293b;
+		cursor: pointer;
+	}
+	.child-link:hover {
+		background: #f1f5f9;
+		border-color: #e2e8f0;
+	}
+	.child-title {
+		font-weight: 500;
+	}
+	.internal-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.internal-card {
+		border: 1px solid #e2e8f0;
+		border-radius: 4px;
+		padding: 8px 10px;
+		background: #ffffff;
+	}
+	.internal-title {
+		margin: 2px 0 2px;
+		font-size: 13px;
+	}
+	.internal-route {
+		margin: 2px 0 4px;
+	}
+	.small-payload {
+		margin-top: 4px;
+		padding: 5px 7px;
+		font-size: 11px;
 	}
 </style>

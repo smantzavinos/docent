@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { check } from '../api.js';
 import { clone, EXAMPLES, loadExample } from '../test/fixtures.js';
-import { stepDims, stepLit, stepNarration, tourCoverage, toursCoverage, unwalkedScenarios, validateTours } from './tours.js';
+import { stepDims, stepLit, stepNarration, tourCoverage, toursCoverage, unionTourCoverage, unwalkedScenarios, validateTours } from './tours.js';
+import { REQUIREMENTS_STEP_ID, reviewTours, tourIncludesRequirementsStep } from './requirements.js';
 import type { Model, Profile, TourStep } from './types.js';
 
 const base: Model = {
@@ -98,16 +99,68 @@ describe('tour validation', () => {
 		expect(toursCoverage(targeted.model, targeted.profile)[0].uncovered).toEqual([]);
 	});
 
-	it('judges each tour on its own', () => {
-		const m = withSteps([{ id: 'a', title: 'A', view: 'eng', path: ['call', 'w'], notes: ['risk1'], focus: ['old', 'r'] }]);
-		m.tours!.push({ id: 'short', title: 'Short', steps: [{ id: 'x', title: 'X', view: 'eng', select: 'svc' }] });
+	it('supports multiple focused tours with union coverage while still validating explicit scope:"full" tours individually', () => {
+		const m = withSteps([{ id: 'a', title: 'A', view: 'eng', path: ['call', 'w'], notes: ['risk1'] }]);
+		m.tours![0].scope = 'focused';
+		m.tours![0].audience = 'Write path';
+		m.tours!.push({
+			id: 'cleanup',
+			title: 'Cleanup & Risks',
+			scope: 'focused',
+			audience: 'Tech debt',
+			steps: [{ id: 'x', title: 'X', view: 'eng', focus: ['old', 'r'] }]
+		});
 		const { model, profile } = resolved(m);
-		const [full, short] = toursCoverage(model, profile);
-		expect(full.uncovered).toEqual([]);
-		expect(short.uncovered.length).toBeGreaterThan(0);
-		const warns = validateTours(model, profile).filter((d) => d.code === 'tour-coverage');
-		expect(warns.every((d) => d.message.startsWith('tour "short"'))).toBe(true);
-		expect(warns[0].message).toContain("highlights don't count");
+
+		// Per-tour coverage still evaluates each tour on its own
+		const [writeCov, cleanupCov] = toursCoverage(model, profile);
+		expect(writeCov.uncovered.map((u) => u.id).sort()).toEqual(['old', 'r']);
+		expect(cleanupCov.uncovered.map((u) => u.id).sort()).toEqual(['risk1', 'svc']);
+
+		// Union coverage across both focused tours covers every review item -> 0 tour-coverage warnings
+		const union = unionTourCoverage(model, profile);
+		expect(union.uncovered).toEqual([]);
+		expect(union.coveredBy.svc).toEqual(['t']);
+		expect(union.coveredBy.old).toEqual(['cleanup']);
+		expect(validateTours(model, profile).filter((d) => d.code === 'tour-coverage')).toEqual([]);
+
+		// Missing from ALL tours still warns at the union level
+		const missingAll = clone(m);
+		missingAll.tours![1].steps[0].focus = ['r'];
+		const missingWarns = validateTours(resolved(missingAll).model, profile).filter((d) => d.code === 'tour-coverage');
+		expect(missingWarns.map((d) => d.at)).toEqual(['old']);
+		expect(missingWarns[0].message).toContain('across 2 tours');
+		expect(missingWarns[0].message).toContain("highlights don't count");
+
+		// Explicit scope:"full" tour IS validated on its own even when another tour covers the rest
+		const withFull = clone(m);
+		withFull.tours![1].scope = 'full';
+		const fullWarns = validateTours(resolved(withFull).model, profile).filter((d) => d.code === 'tour-coverage');
+		expect(fullWarns.map((d) => d.at).sort()).toEqual(['risk1', 'svc']);
+		expect(fullWarns.every((d) => d.message.startsWith('tour "cleanup"'))).toBe(true);
+	});
+
+	it('respects includeRequirementsStep defaults and explicit overrides in reviewTours()', () => {
+		const m = withSteps([{ id: 'a', title: 'A', view: 'eng', path: ['call', 'w'], notes: ['risk1'] }]);
+		m.tours![0].scope = 'focused';
+		m.tours!.push(
+			{ id: 't2', title: 'Second focused', scope: 'focused', steps: [{ id: 's2', title: 'S2', view: 'eng', focus: ['old'] }] },
+			{ id: 't3', title: 'Focused with reqs', scope: 'focused', includeRequirementsStep: true, steps: [{ id: 's3', title: 'S3', view: 'eng', focus: ['r'] }] },
+			{ id: 't4', title: 'Full without reqs', scope: 'full', includeRequirementsStep: false, steps: [{ id: 's4', title: 'S4', view: 'eng', focus: ['svc'] }] },
+			{ id: 't5', title: 'Full default', scope: 'full', steps: [{ id: 's5', title: 'S5', view: 'eng', focus: ['svc'] }] }
+		);
+		expect(tourIncludesRequirementsStep(m.tours![0], 0)).toBe(true);
+		expect(tourIncludesRequirementsStep(m.tours![1], 1)).toBe(false);
+		expect(tourIncludesRequirementsStep(m.tours![2], 2)).toBe(true);
+		expect(tourIncludesRequirementsStep(m.tours![3], 3)).toBe(false);
+		expect(tourIncludesRequirementsStep(m.tours![4], 4)).toBe(true);
+
+		const reviewed = reviewTours(m);
+		expect(reviewed[0].steps[0].id).toBe(REQUIREMENTS_STEP_ID);
+		expect(reviewed[1].steps[0].id).toBe('s2');
+		expect(reviewed[2].steps[0].id).toBe(REQUIREMENTS_STEP_ID);
+		expect(reviewed[3].steps[0].id).toBe('s4');
+		expect(reviewed[4].steps[0].id).toBe(REQUIREMENTS_STEP_ID);
 	});
 
 	it('surfaces coverage through check() as a lint warning', () => {

@@ -5,7 +5,7 @@ import { drawEdgeLabel, drawEdgeLine, edgeStyle, Markers, measureEdgeLabel, type
 import { placeLabels, routeStats } from './labels.js';
 import { buildLegend, type Legend } from './legend.js';
 import { hasDetails, hatchDefs, measureAbsence, measureFrame, measureNode, newUsed, numberDisc, type DrawCtx, type FrameMeasure, type Measured } from './node.js';
-import { buildScene, type Scene } from './scene.js';
+import { buildScene, type CollapsedSummary, type EdgeBundle, type Scene } from './scene.js';
 
 /**
  * A positioned, drawn diagram — the shared intermediate between the static page renderer and the
@@ -20,6 +20,16 @@ export interface DiagramItem {
 	parent?: string;
 	el?: Element;
 	svg: string;
+	/** True when this container has children in the full view and can be collapsed or expanded. */
+	collapsible?: boolean;
+	/** True when this container is currently collapsed into a single card. */
+	collapsed?: boolean;
+	/** Rolled-up metadata from hidden descendants when `collapsed === true`. */
+	collapsedSummary?: CollapsedSummary;
+	/** Header height for expanded frames (for placing the interactive `▾` collapse toggle). */
+	headerHeight?: number;
+	/** Relative bounding box of the `▸ N` expand pill on a collapsed container card. */
+	toggleRect?: Rect;
 }
 
 export interface DiagramEdge {
@@ -31,6 +41,8 @@ export interface DiagramEdge {
 	style: EdgeStyle;
 	svg: string;
 	label?: { rect: Rect; svg: string };
+	/** Present when this edge was lifted from hidden descendants and/or bundled from multiple relationships. */
+	bundle?: EdgeBundle;
 }
 
 export interface DiagramNote {
@@ -67,6 +79,8 @@ export interface DiagramOptions {
 	idPrefix?: string;
 	/** Draw lettered detail tags on cards (when an appendix/panel lists the details). */
 	detailTags?: boolean;
+	/** Override which containers are collapsed (replaces the view default when provided). */
+	collapsed?: Iterable<string>;
 	/**
 	 * Geometry override hook: receives the engine result and may move nodes / re-route edges
 	 * (future pinned-layout sidecar). Must return absolute geometry in the same shape.
@@ -77,7 +91,7 @@ export interface DiagramOptions {
 type Dir = 'right' | 'down' | 'left' | 'up';
 
 export async function buildDiagram(model: Model, profile: Profile, options: DiagramOptions = {}): Promise<Diagram> {
-	const scene = buildScene(model, profile, options.view);
+	const scene = buildScene(model, profile, options.view, options.collapsed !== undefined ? { collapsed: options.collapsed } : undefined);
 	const engine = options.engine ?? new ElkLayoutEngine();
 	const prefix = options.idPrefix ?? `c4-${scene.view.id}-`;
 	const used = newUsed();
@@ -96,7 +110,15 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		used.absence = true;
 	}
 	const contractTags = new Map<string, string>();
-	for (const r of scene.edges) if (r.contract && !contractTags.has(r.contract)) contractTags.set(r.contract, `C${contractTags.size + 1}`);
+	for (const r of scene.edges) {
+		if (r.contract && !contractTags.has(r.contract)) contractTags.set(r.contract, `C${contractTags.size + 1}`);
+		const bundle = scene.edgeBundles.get(r.id);
+		if (bundle) {
+			for (const br of bundle.relationships) {
+				if (br.contract && !contractTags.has(br.contract)) contractTags.set(br.contract, `C${contractTags.size + 1}`);
+			}
+		}
+	}
 	const labels = new Map<string, EdgeLabel>();
 	for (const r of scene.edges) {
 		const l = measureEdgeLabel(r, r.contract ? contractTags.get(r.contract) : undefined);
@@ -188,7 +210,11 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 	warnings.push(...layout.warnings);
 
 	// ---- reading order: callout numbers and detail tags --------------------------
-	const posOf = (id: string): Rect | undefined => layout.nodes.get(id) ?? labelBoxes.get(id) ?? midRect(layout.edges.get(id)?.points);
+	const visibleTarget = (id: string) => scene.targetMap.get(id) ?? id;
+	const posOf = (id: string): Rect | undefined => {
+		const vid = visibleTarget(id);
+		return layout.nodes.get(vid) ?? labelBoxes.get(vid) ?? midRect(layout.edges.get(vid)?.points);
+	};
 	const readingOrder = (a?: Rect, b?: Rect) => {
 		if (!a || !b) return a ? -1 : b ? 1 : 0;
 		const row = (r: Rect) => Math.round(r.y / 60);
@@ -200,7 +226,10 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 	});
 	const calloutNumbers = new Map<string, number[]>();
 	sortedNotes.forEach((n, i) => {
-		if (n.on) calloutNumbers.set(n.on, [...(calloutNumbers.get(n.on) ?? []), i + 1]);
+		if (n.on) {
+			const vid = visibleTarget(n.on);
+			calloutNumbers.set(vid, [...(calloutNumbers.get(vid) ?? []), i + 1]);
+		}
 	});
 	if (sortedNotes.length) used.callouts = true;
 	const detailIds = scene.order.filter((id) => hasDetails(scene.nodes.get(id)!.el)).sort((a, b) => readingOrder(layout.nodes.get(a), layout.nodes.get(b)));
@@ -217,7 +246,19 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		.map((id) => {
 			const r = layout.nodes.get(id)!;
 			const n = scene.nodes.get(id)!;
-			return { id, kind: 'frame', rect: r, depth: n.depth, parent: n.parent, el: n.el, svg: frames.get(id)!.draw(r.x, r.y, r.width, r.height, ctx) };
+			const f = frames.get(id)!;
+			return {
+				id,
+				kind: 'frame',
+				rect: r,
+				depth: n.depth,
+				parent: n.parent,
+				el: n.el,
+				svg: f.draw(r.x, r.y, r.width, r.height, ctx),
+				collapsible: n.collapsible,
+				collapsed: false,
+				headerHeight: f.headerHeight
+			};
 		});
 	const absenceParent = new Map(scene.absences.map((a) => [a.id, a.parent]));
 	const nodeItems: DiagramItem[] = [];
@@ -225,7 +266,16 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		const r = layout.nodes.get(id);
 		if (!r) continue;
 		const n = scene.nodes.get(id);
-		nodeItems.push({ id, kind: n ? 'node' : 'absence', rect: r, depth: n?.depth ?? 0, parent: n?.parent ?? absenceParent.get(id), el: n?.el, svg: m.draw(r.x, r.y, ctx) });
+		nodeItems.push({
+			id,
+			kind: n ? 'node' : 'absence',
+			rect: r,
+			depth: n?.depth ?? 0,
+			parent: n?.parent ?? absenceParent.get(id),
+			el: n?.el,
+			svg: m.draw(r.x, r.y, ctx),
+			...(n?.collapsible ? { collapsible: true, collapsed: n.collapsed, collapsedSummary: n.collapsedSummary, toggleRect: m.toggleRect } : {})
+		});
 	}
 	const edges: DiagramEdge[] = [];
 	for (const r of edgeOrder) {
@@ -235,6 +285,7 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 		edgeStyles.set(s.key, s);
 		const l = labels.get(r.id);
 		const box = labelBoxes.get(r.id);
+		const bundle = scene.edgeBundles.get(r.id);
 		edges.push({
 			id: r.id,
 			from: r.from,
@@ -243,7 +294,8 @@ export async function buildDiagram(model: Model, profile: Profile, options: Diag
 			points: geo.points,
 			style: s,
 			svg: drawEdgeLine(geo.points, s, markers),
-			label: l && box ? { rect: box, svg: drawEdgeLabel(box, l, s, ctx, undefined) } : undefined
+			label: l && box ? { rect: box, svg: drawEdgeLabel(box, l, s, ctx, undefined) } : undefined,
+			...(bundle ? { bundle } : {})
 		});
 	}
 	const discs: { on: string; svg: string }[] = [];

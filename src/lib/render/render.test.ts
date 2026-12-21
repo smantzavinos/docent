@@ -245,4 +245,29 @@ describe('bespoke', () => {
 		expect(res.appendix).toContain('- Bespoke part "retry": Only this job retries.');
 		expect(res.appendix).toMatch(/### [A-Z] · Service/);
 	});
+
+	it('draws Element.changeSummary as a compact Δ callout strip on the card and in the appendix', async () => {
+		const m: Model = {
+			schemaVersion: 1,
+			title: 'Change summary',
+			views: [{ id: 'eng', kind: 'engineering', title: 'Engineering' }],
+			elements: [
+				{
+					id: 'svc',
+					kind: 'component',
+					title: 'Order Service',
+					subtitle: 'Handles checkout commands',
+					change: 'modified',
+					pattern: 'api/mutation',
+					changeSummary: 'Validates coupon caps before committing the order row.',
+					details: ['Extra detail line for appendix']
+				}
+			]
+		};
+		const res = check(m);
+		expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+		const out = await renderView(res.model!, res.profile!, { view: 'eng', appendix: true });
+		expect(out.svg).toContain('Δ Validates coupon caps');
+		expect(out.appendix).toContain('- **What changes:** Validates coupon caps before committing the order row.');
+	});
 });

@@ -23,6 +23,7 @@ const colour = { type: 'string', pattern: '^#[0-9a-fA-F]{3,8}$' };
 const severity = { enum: ['error', 'warning', 'off'] };
 const reason = { type: 'string', minLength: 1 };
 const patternFit = { enum: ['full', 'partial'] };
+const collapsedSpec = { anyOf: [{ const: 'all' }, { type: 'array', items: id }] };
 
 const patternDef = {
 	type: 'object',
@@ -37,7 +38,16 @@ const patternDef = {
 		colour,
 		catalog: text,
 		description: text,
-		code: { type: 'array', items: text }
+		code: { type: 'array', items: text },
+		naming: {
+			type: 'object',
+			additionalProperties: false,
+			properties: {
+				suffix: { type: 'array', minItems: 1, items: text },
+				forbidden: { type: 'array', minItems: 1, items: text },
+				hint: text
+			}
+		}
 	}
 };
 
@@ -133,7 +143,9 @@ export const modelSchema = {
 					exclude: { type: 'array', items: id },
 					omitRelationships: { type: 'array', items: id },
 					direction,
-					fields: { enum: ['all', 'changed', 'none'] }
+					fields: { enum: ['all', 'changed', 'none'] },
+					collapsed: collapsedSpec,
+					expanded: { type: 'array', items: id }
 				}
 			}
 		},
@@ -149,6 +161,7 @@ export const modelSchema = {
 					parent: id,
 					title: text,
 					subtitle: text,
+					changeSummary: text,
 					details: textOrLines,
 					pattern: { anyOf: [text, { type: 'null' }] },
 					patternFit,
@@ -291,6 +304,9 @@ export const modelSchema = {
 					id,
 					title: text,
 					summary: text,
+					scope: { enum: ['full', 'focused'] },
+					audience: text,
+					includeRequirementsStep: { type: 'boolean' },
 					steps: {
 						type: 'array',
 						minItems: 1,
@@ -328,6 +344,8 @@ export const modelSchema = {
 								notes: { type: 'array', items: id },
 								dimOthers: { type: 'boolean' },
 								onlyChanges: { type: 'boolean' },
+								collapsed: collapsedSpec,
+								expanded: { type: 'array', items: id },
 								scenarios: { type: 'array', items: id },
 								requirements: { type: 'array', items: id }
 							}
@@ -362,6 +380,8 @@ export const modelSchema = {
 							]
 						}
 					},
+					collapsed: collapsedSpec,
+					expanded: { type: 'array', items: id },
 					steps: { type: 'array', minItems: 1, items: { $ref: '#/definitions/sequenceItem' } }
 				}
 			}
@@ -696,8 +716,11 @@ export const profileSchema = {
 				illegalTestTrace: severity,
 				planCoverage: severity,
 				testCoverage: severity,
+				missingChangeSummary: severity,
+				patternNaming: severity,
 				titleMaxChars: { type: 'integer' },
 				subtitleMaxChars: { type: 'integer' },
+				changeSummaryMaxChars: { type: 'integer' },
 				labelMaxChars: { type: 'integer' },
 				requirementMaxChars: { type: 'integer' }
 			}

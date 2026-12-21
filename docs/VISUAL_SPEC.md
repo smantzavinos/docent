@@ -126,6 +126,19 @@ Border precedence: removed > lifecycle > change state. The chip always carries l
 
 A titled frame (unchanged in phase 2): hairline border, very light surface fill (alternating with white by depth), and corner radius from the view family. The header has a kind glyph, an uppercase title, a change badge and an optional one-line italic subtitle. A new frame gets an ink border. A removed frame is dashed and grey. In area-coloured views (product), the frame's border, title and fill tint come from its area (for example, product model = blue, system model = teal).
 
+### 5.1 Collapsible containers, lifted connectors & sequence lifelines
+
+- **Expanded collapsible frames** reserve 26px at the right of the header for an interactive `▾` collapse control in the viewer; static SVG output keeps the clean frame header.
+- **Collapsed container cards** draw with a subtle stacked-card silhouette (a 4px offset backplate in hairline grey) so they read immediately as folded containers rather than leaf components. They carry:
+  - a `▸ N` child-count pill (interactive toggle in the viewer; double-clicking the card also expands it);
+  - a **hue-free rolled-up change state** on the badge, border, and opacity: a container's own non-`reused` badge (`NEW`, `MODIFIED`, `REMOVED`, or `DROPPED`) is always preserved; a live `reused` container with any changed or dropped hidden descendant rolls up to `MODIFIED` (never `NEW`, never `DROPPED`/struck-through), with a compact breakdown line below (e.g. `2 new · 1 modified` or `dropped inside`);
+  - compact rolled-up indicator chips (`divergence inside`, `PROPOSED INSIDE`, `bespoke inside`) whenever a hidden descendant carries one, without spending extra hue;
+  - rolled-up callout discs (①) and open review comment counts for notes/comments targeting hidden descendants.
+- **Element `changeSummary` callout:** when a `modified` element sets `changeSummary`, the card renders a compact hue-free strip right beneath its subtitle (a 2.5px slate bar, neutral surface tint, and italic `Δ <summary>` wrapped to at most 2 lines) so reviewers can read what changed without opening the side panel.
+- **Edge lifting and parallel bundling:** when a container collapses, its descendants and nested absences hide, internal connectors (`visible(from) === visible(to)`) drop, and cross-boundary connectors lift to the nearest visible ancestor. Untouched direct connectors are **never** bundled. Parallel lifted connectors between the same visible `(from, to)` pair bundle only within the same visual channel — runtime vs. data enforcement level (and kind when `colour.edges === 'kind'`), and live vs. removed/dropped — so enforcement colour/style and removed styling remain unambiguous. Multi-edge bundles show a concise summary label (e.g. `2 writes, 1 read`), rolled-up contract tags (`C1`), and list every underlying relationship in the side panel and `--appendix` with one-click expansion.
+- **Sequence container lifelines:** a collapsed container in a sequence diagram replaces its participant group with one stacked-card container lifeline (`▸ N`, rolled-up change state). Consecutive hidden internal steps coalesce into a compact pill (`··· N internal steps ···`) centered on the lifeline, and cross-boundary messages re-route onto the container lifeline while preserving canonical `from`/`to` endpoints in the inspector and appendix. Expanded container group bands carry a `▾` collapse button in the viewer.
+- **▶ Flow playback on collapsed C4:** cross-boundary sequence hops animate along the lifted/bundled container connector; hops whose endpoints both roll up to the same collapsed container pulse the container with a tour-blue halo and compact `↳ <label>` pill instead of drawing a self-loop.
+
 ## 6. Connectors
 
 Relationship kinds have a **category** in the profile:
