@@ -430,6 +430,6 @@ A complete model on the default profile. It validates with no warnings.
 - **Titles that carry the explanation.** Keep the title a name; put the explanation in `subtitle`, `details` or a note.
 - **View or tour prose narrating diagram controls instead of the design.** Never write *"containers start collapsed"*, *"expanding X shows…"*, *"click ▸"*, or *"pick a tour"* in subtitles, `focus` bullets, or tour bodies; the viewer teaches itself.
 - **Long edge labels clipping layout margins.** Keep relationship labels concise (`≤ 25–30` chars ideal, `40` max) and avoid parenthetical qualifiers on cross-container connectors.
-- **One box per file instead of per architectural responsibility.** Group tightly coupled helper files (e.g. a servicer and its adapter) into one component with multiple `code[]` refs.
+- **Wrong component granularity (file soup *or* over-collapsing across patterns).** Group tightly coupled companion files *within a single pattern instance* (e.g., a UI component's `.ui`/`.contract`/`.stories` files, or a servicer + its adapter/conversion helper) onto one box with multiple `code[]` refs — but **never** collapse distinct pattern-level units (such as an RPC client, store/property source, derived/calculated property, manager, or UI component) into one box, because hiding pattern boundaries defeats architecture review.
 - **A code reference by short name.** `schema.ts#notes` doesn't find a property of `tables`; write `schema.ts#tables.notes`.
 - **Too much context.** Reused elements that nothing changed touches make the diagram slower to read.
