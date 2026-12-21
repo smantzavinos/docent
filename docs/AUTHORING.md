@@ -35,7 +35,7 @@ A model describes **one planned change** and the unchanged context it touches. I
 | `absences` | Things deliberately not built, stated where they would be |
 | `proposedPatterns` | Patterns this change introduces that the profile doesn't have yet |
 | `sequences` | Ordered data-flow sequences across containers/components, rendered as sequence diagrams and animated onto C4 views |
-| `tours` | The guided review; one tour with id `review` is expected |
+| `tours` | Guided review walkthrough(s): one `review` tour for small changes, or multiple `scope: "focused"` tours whose union covers every review item |
 | `scenarios` | What the change must make possible, as `{ "id", "title" }`. Each must be walked by a tour step |
 | `plan` | Optional Stage-2 implementation plan: ordered/parallel `steps[]` (DAG via `dependsOn`), non-diagram `artifacts[]`, `tests[]`, and runnable `gates[]` |
 | `comments` | Inline review comments targeting any item in the model (`open` or `resolved`), persisted in the JSON file and isolated from `structure` diffs |
@@ -428,5 +428,8 @@ A complete model on the default profile. It validates with no warnings.
 - **`bespoke` beside `pattern`.** An element is one or the other. For a pattern followed in part, use `patternFit`.
 - **A removed element that still has live connectors.** Mark those connectors removed too.
 - **Titles that carry the explanation.** Keep the title a name; put the explanation in `subtitle`, `details` or a note.
+- **View or tour prose narrating diagram controls instead of the design.** Never write *"containers start collapsed"*, *"expanding X shows…"*, *"click ▸"*, or *"pick a tour"* in subtitles, `focus` bullets, or tour bodies; the viewer teaches itself.
+- **Long edge labels clipping layout margins.** Keep relationship labels concise (`≤ 25–30` chars ideal, `40` max) and avoid parenthetical qualifiers on cross-container connectors.
+- **Wrong component granularity (file soup *or* over-collapsing across patterns).** Group tightly coupled companion files *within a single pattern instance* (e.g., a UI component's `.ui`/`.contract`/`.stories` files, or a servicer + its adapter/conversion helper) onto one box with multiple `code[]` refs — but **never** collapse distinct pattern-level units (such as an RPC client, store/property source, derived/calculated property, manager, or UI component) into one box, because hiding pattern boundaries defeats architecture review.
 - **A code reference by short name.** `schema.ts#notes` doesn't find a property of `tables`; write `schema.ts#tables.notes`.
 - **Too much context.** Reused elements that nothing changed touches make the diagram slower to read.
